@@ -30,7 +30,7 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Recording:** `recordFrame()` stores `sim.netState()` (~40/s) from the snap until ~2 s after the whistle; `rec.marks` notes catch/int/fumble/tackle/whistle times.
 - **Playback:** `startReplay` picks the key moment (catch/int/fumble, else the tackle/whistle), starts ≤4.5 s before it, ends ~1.1 s after the whistle. Runs at 0.35× within ±0.9 s of the key moment. `sim.playFrame` blends two recorded frames; the QB model and the ball in his hand are shown. `sim.animate` is skipped during `replay` so it can't redraw over playback.
 - **Cameras:** high shot behind the offense, then a hard cut to a low sideline angle (from the middle of the field outward) 0.55 s before the key moment. Broadcast "REPLAY" tag top-left.
-- **Multiplayer:** the host plays back and its snapshots carry the replay (`cam` = camera position/target), so the guest sees the same replay; either player can skip (`skipReplay`).
+- **Multiplayer:** the host plays back and its snapshots carry the replay (`cam` = camera position/target), so the guest sees the same replay. Skipping needs **both** players to press Space (James's call): each press is a vote (`voteSkip`, votes sent in snapshots as `rv`), and the tag shows "Waiting for your friend…" / "Friend is ready".
 
 ## UI design system (merged to main 2026-11-26)
 
@@ -87,3 +87,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: No separate click to look around: the mouse is captured when you pick a play (click or number key) or snap (Space). Browsers only allow capture right after a click/key press, so it has to ride on those. The cursor is released on the play-call screen so cards stay clickable.
 - 2026-11-26: Multiplayer (QB vs QB) on the `multiplayer` branch: room codes via PeerJS, host-authoritative sim, real alternating possessions, broadcast spectator camera, uniform swap + field flip. Tested host+guest in two browser tabs (connect, play call, snap, throw, punt/possession change, disconnect). Not yet tested between two computers.
 - 2026-11-26: Instant replays after big plays (high + low slow-mo sideline angle, skippable, on/off setting), also in multiplayer. Fixed the REPLAY tag's slide-in clipping it off-screen. Restored the UI design system heading that the multiplayer notes edit had dropped.
+- 2026-11-26: Online replays only skip once both players press Space.

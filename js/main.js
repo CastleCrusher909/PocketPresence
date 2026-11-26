@@ -716,6 +716,7 @@ function renderFrame(dt) {
   const replaying = state === 'replay';
   const spectating = replaying || (!!game && !localOffense());
   document.getElementById('replayTag').classList.toggle('hidden', !replaying);
+  if (replaying) { const sk = document.querySelector('#replayTag .rp-skip'), t = replaySkipText(); if (sk.innerHTML !== t) sk.innerHTML = t; }
   document.body.classList.toggle('replaying', replaying);
   // ---- camera ----
   const qb = sim.qb;
@@ -811,7 +812,7 @@ function startReplay() {
   const focus = key ? key.t : tEnd0 - 1;
   const end = Math.min(tEnd0, (whistle ? whistle.t : tEnd0) + 1.1);
   const start = Math.max(t0 + 0.15, focus - 4.5);         // trim a long drop-back
-  rp = { t: start, end, focus, i: 0, shot: '', cam: null, pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  rp = { t: start, end, focus, i: 0, shot: '', cam: null, pos: new THREE.Vector3(), look: new THREE.Vector3(), votes: new Set() };
   state = 'replay';
   charging = false;
   hud.hideBanner();
@@ -830,9 +831,24 @@ function updateReplay(dt) {
   const f = b.t > a.t ? clamp((rp.t - a.t) / (b.t - a.t), 0, 1) : 0;
   sim.playFrame(a.s, b.s, f, dt * speed);
 }
+// Single player skips at once. Online, both players have to press skip (each press is a "ready" vote).
 function skipReplay() {
-  if (mp.role === 'guest') { send({ t: 'skipReplay' }); return; }
+  if (mp.role === 'guest') { send({ t: 'skipReplay' }); mp.mySkip = true; return; }
+  if (mp.role === 'host') return voteSkip(mp.myTeam);
   endReplay();
+}
+function voteSkip(team) {
+  if (!rp) return;
+  rp.votes.add(team);
+  if (rp.votes.size >= 2) endReplay();
+}
+function replaySkipText() {
+  if (!isMP()) return '<kbd>SPACE</kbd> skip';
+  const votes = mp.role === 'host' ? (rp ? [...rp.votes] : []) : (mp.replayVotes || []);
+  const mine = votes.includes(mp.myTeam) || (mp.role === 'guest' && mp.mySkip);
+  const theirs = votes.some((v) => v !== mp.myTeam);
+  if (mine) return 'Waiting for your friend…';
+  return theirs ? 'Friend is ready · <kbd>SPACE</kbd> skip' : '<kbd>SPACE</kbd> skip (both players)';
 }
 function endReplay() {
   if (state !== 'replay') return;
@@ -906,7 +922,7 @@ function hostSend(dt) {
   mp.sendT += dt;
   if (mp.sendT < 1 / 30) return;
   mp.sendT = 0;
-  send({ t: 's', st: state, n: sim.netState(), g: gameSnap(), cam: state === 'replay' && rp ? rp.cam : undefined });
+  send({ t: 's', st: state, n: sim.netState(), g: gameSnap(), cam: state === 'replay' && rp ? rp.cam : undefined, rv: state === 'replay' && rp ? [...rp.votes] : undefined });
 }
 function hostMsg(m) {
   if (!game) return;
@@ -926,7 +942,7 @@ function hostMsg(m) {
       break;
     case 'pump': if (remote) sim.pumpFake(); break;
     case 'patChoice': if (mp.awaitingPAT) (m.v === 'two' ? goForTwo : kickXP)(); break;
-    case 'skipReplay': if (state === 'replay') endReplay(); break;
+    case 'skipReplay': if (state === 'replay') voteSkip(mp.myTeam === 'home' ? 'away' : 'home'); break;
   }
 }
 
@@ -962,6 +978,8 @@ function guestMsg(m) {
       Object.assign(game, m.g);
       sim.applyNet(m.n);
       mp.replayCam = m.cam || null;
+      mp.replayVotes = m.rv || [];
+      if (m.st !== 'replay') mp.mySkip = false;
       sim.showQB = m.st === 'replay' ? true : !localOffense();   // replays show your own QB too
       if (game.off !== mp.offSeen) applyPossession();
       if (!(state === 'presnap' && m.st === 'playcall')) state = m.st;   // keep our just-picked play until the host catches up
