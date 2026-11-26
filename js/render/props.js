@@ -251,13 +251,21 @@ export class Markers {
     this.routeMat.opacity = 0.92 * o; this.blockMat.opacity = 0.9 * o; this.hotMat.opacity = 0.92 * o;
     this.routes.visible = o > 0.01;
   }
-  setAim(x, z, visible, color = '#ffffff', scale = 1) {
+  // dist: yards from the QB to the landing spot (drives how prominent the upright target is)
+  setAim(x, z, visible, color = '#ffffff', scale = 1, dist = 20) {
     this.aim.visible = visible;
     if (!visible) return;
     this.aim.position.set(x, 0.05, z);
     for (const k of ['ring', 'fill', 'tick', 'pulse', 'beacon', 'reticle']) this.aimMats[k].color.set(color);
     this.aimSpot.scale.setScalar(scale);
-    this.aimReticle.scale.setScalar(0.75 + scale * 0.45);
+    // the upright target only matters on longer throws: hidden up close (where it would sit on
+    // the crosshair), fading in from ~8 to ~16 yds, and sized to stay a similar size on screen
+    const k = Math.min(1, Math.max(0, (dist - 8) / 8));
+    const fade = k * k * (3 - 2 * k);
+    this.aimReticle.visible = this.aimBeacon.visible = fade > 0.01;
+    this.aimMats.reticle.opacity = fade;
+    this.aimMats.beacon.opacity = 0.75 * fade;
+    this.aimReticle.scale.setScalar(Math.min(1.9, Math.max(0.6, dist * 0.055)));
     const ph = (performance.now() / 900) % 1;   // expanding pulse
     this.aimPulse.scale.setScalar(1 + ph * 0.7);
     this.aimMats.pulse.opacity = 0.65 * (1 - ph);
