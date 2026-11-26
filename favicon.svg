@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><clipPath id="ball"><ellipse cx="32" cy="32" rx="27" ry="16.5"/></clipPath></defs>
   <rect width="64" height="64" rx="14" fill="#0a111e"/>
+  <!-- gold football with end stripes and the game's crosshair stamped on it -->
   <g transform="rotate(-35 32 32)">
-    <ellipse cx="32" cy="32" rx="24" ry="14" fill="#8a4b22"/>
-    <path d="M14 26 Q32 18 50 26 M14 38 Q32 46 50 38" stroke="#6e3a18" stroke-width="2" fill="none"/>
-    <path d="M22 32 H42" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-    <path d="M26 28 V36 M30 28 V36 M34 28 V36 M38 28 V36" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse cx="32" cy="32" rx="27" ry="16.5" fill="#f5c518"/>
+    <g clip-path="url(#ball)" fill="#0a111e"><rect x="12" y="10" width="3" height="44"/><rect x="49" y="10" width="3" height="44"/></g>
   </g>
+  <circle cx="32" cy="32" r="8.5" fill="none" stroke="#0a111e" stroke-width="3"/>
+  <path d="M32 20 V25 M32 39 V44 M20 32 H25 M39 32 H44" stroke="#0a111e" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="2.4" fill="#0a111e"/>
 </svg>
