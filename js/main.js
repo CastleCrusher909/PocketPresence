@@ -154,6 +154,8 @@ pTags.addEventListener('change', () => { showTags = pTags.checked; });
 pRoutes.addEventListener('change', () => { showRoutes = pRoutes.checked; });
 const pReplays = document.getElementById('pReplays');
 pReplays.addEventListener('change', () => { settings.replays = pReplays.checked; });
+const pDrives = document.getElementById('pDrives');
+pDrives.addEventListener('change', () => { settings.oppDrives = pDrives.checked ? 'play' : 'sim'; document.getElementById('optDrives').value = settings.oppDrives; });
 // segmented difficulty control drives the (hidden) select
 document.querySelectorAll('#pDiffSeg button').forEach((btn) => btn.addEventListener('click', () => {
   pDiff.value = btn.dataset.v;
@@ -175,6 +177,8 @@ function syncPauseUI() {
   pTags.checked = showTags;
   pRoutes.checked = showRoutes;
   pReplays.checked = settings.replays !== false;
+  pDrives.checked = settings.oppDrives !== 'sim';
+  document.getElementById('pDrivesRow').classList.toggle('hidden', isMP());   // online, both sides are always human
   document.getElementById('pPosOff').value = posPick.off;
   document.getElementById('pPosDef').value = posPick.def;
 }
@@ -184,6 +188,7 @@ function startGame() {
   settings.quarterMinutes = +document.getElementById('optQuarter').value;
   settings.difficulty = document.getElementById('optDiff').value;
   settings.sensitivity = +document.getElementById('optSens').value;
+  settings.oppDrives = document.getElementById('optDrives').value;
   readMenuPositions();
   sim.diff = DIFFICULTY[settings.difficulty];
   game = new Game(settings);
@@ -494,23 +499,11 @@ function mpSwitch(start, pre = '') {
   outcomeVisuals({ headline: `${TEAMS[game.off].abbr} BALL`, sub: `${pre ? pre + ' · ' : ''}${TEAMS[game.off].name} take over at their ${Math.round(start)}` }, 2.2);
   afterEvent(toPlaycall);
 }
-// Single player: every time the other team gets the ball, ask whether to play their drive on defense or simulate it.
-function runOppDrive(start, pre = '', asked = false) {
-  if (isMP()) return mpSwitch(start, pre);
-  if (!asked) {
-    state = 'modal';
-    input.unlock();
-    hud.modal({
-      kicker: `${TEAMS.away.name.toUpperCase()} BALL${pre ? ' · ' + pre.toUpperCase() : ''}`,
-      title: 'DEFENSE',
-      body: `${TEAMS.away.name} take over at their ${Math.round(start)}. Play their drive on defense (as your ${POS_NAMES[posPick.def].toLowerCase()}), or simulate it?` + scoreHTML(),
-      actions: [
-        { label: 'PLAY DEFENSE', key: '1', run: () => { hud.hideModal(); mpSwitch(start, pre); } },
-        { label: 'SIMULATE DRIVE', key: '2', run: () => { hud.hideModal(); runOppDrive(start, pre, true); } },
-      ],
-    });
-    return;
-  }
+// The ball changes hands. ('oppDrive'/'kickoff' mean "the other team gets it", whoever that is.)
+// Single player: when the computer's team gets it, the "Opponent drives" setting decides whether
+// you play that drive on defense or it's simulated. When it goes back to you, you just take over.
+function runOppDrive(start, pre = '') {
+  if (isMP() || game.off !== 'home' || settings.oppDrives !== 'sim') return mpSwitch(start, pre);
   state = 'modal';
   input.unlock();
   const r = game.simulateOpponentDrive(start);
@@ -1358,6 +1351,7 @@ window.__qb = {
   preview: (p) => previewLanding(p),
   modal: () => hud.modalActions && hud.modalActions[0].run(),
   setTime: (s) => { if (game) game.clock = s; },
+  proceed: (out) => proceed(out),   // e.g. proceed({ next: 'oppDrive', oppStart: 30 })
   // advance the game by `sec` seconds in fixed steps (works even when the tab is hidden)
   step: (sec, fn) => {
     const n = Math.round(sec * 60);

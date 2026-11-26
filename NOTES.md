@@ -21,7 +21,7 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Defensive call screen** (James's pick: you choose): Man (Cover 1, Robber, 2 Man), Zone (Cover 2, Cover 3), Blitz (Cover 0, Fire Zone).
 - **Controls are assisted** (James's pick): WR/RB run anywhere, bigger catch radius, click = go up for the ball; human RB takes the handoff by reaching the QB. OL lock onto a defender they run into, hold W to drive, S to let go. D-line click = swim move (big boost to shedding), W = bull rush. LB/DB tackle on contact, click near the ball = swat/pick chance up. Non-QBs see a ring where a thrown ball will land.
 - **Computer QB** (`qbAI`): drops back (7 under center, 6.5 gun), cycles reads (zone defenders read his eyes too), throws when someone is open enough (threshold drops over time and under pressure), leads the receiver (`aiThrow`), throws it away or scrambles under pressure. **A human receiver is his first read** (and he stays on it 1.1 s vs 0.7 s) and gets a +1.9 openness bonus once ≥2 yds downfield with a step on his man (James wanted the ball more as a WR; a scripted straight-line receiver went from 4/20 to 8/19 targets). A receiver loafing at the line gets nothing.
-- **Single player:** every time the computer gets the ball you're asked "PLAY DEFENSE / SIMULATE DRIVE" (`runOppDrive` prompt; James changed this from a menu setting). Playing it means the computer's offense snaps on its own; Space = "ready" snaps it sooner.
+- **Single player:** the "Opponent drives" setting (start menu, plus a switch in pause settings: `settings.oppDrives` = `'play'` | `'sim'`) decides whether you play the computer's drives on defense or they're simulated. Playing it means the computer's offense snaps on its own; Space = "ready" snaps it sooner. **Tried and rejected:** a "PLAY DEFENSE / SIMULATE DRIVE" prompt every opponent drive (James preferred picking once up front). That prompt also had a bug: it showed when the ball was coming back *to* you.
 - **Multiplayer:** each play the team with the ball's human picks an offensive position and the other picks a defensive one; both are human-controlled in the same play (`sim.setHumans`). Guest sends `pick`/`dpick` (with position), `in` (+`f` for blocking), `act` (click). No more spectating, except replays.
 - Sim: `updateHuman` (any position), `humanAct`, `humanHandoff`, `qbAI`/`aiThrow`/`throwAway`, `sim.fpKey` hides only your own model (replaces `showQB`).
 - Not yet: human TE; a "receiver tags" style help for non-QBs; tuning from real play (block/shed balance, human catch radius).
@@ -65,6 +65,7 @@ Tokens live at the top of `css/style.css`. Rules:
 - Units are **yards**. Offense always drives toward **-z**; own goal line z=+50, opponent's z=-50.
 
 ## Gotchas
+- `out.next` of `'oppDrive'` / `'kickoff'` means "the *other* team gets the ball", not "the computer gets it". After you stop the computer on defense, the same values hand the ball back to you, so check `game.off` before treating it as the computer's drive (`runOppDrive`).
 
 - Serve with `python3 serve.py` (no-cache headers). Plain `python -m http.server` let the browser keep stale ES modules.
 - Per-play flags must be reset in `PlaySim.setup()`. Forgetting `rushing` once caused blitzes on nearly every snap.
@@ -105,3 +106,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Play any position (QB/RB/WR/OL, all 11 on defense), switchable every play; computer QB; defensive play calls; single player can play the opponent's drives on defense; multiplayer has one player on each side every play.
 - 2026-11-26: Positions picked on the start menu (change in pause settings only); computer QB targets a human receiver much more; single player asks play-or-simulate on every opponent drive.
 - 2026-11-26: Reverted the left-panel start menu. Centered menu redesign instead: smaller title, broadcast matchup, even settings bar that wraps cleanly, slider value readout, smaller animated buttons, keycap controls guide, edge gradient, drifting backdrop camera.
+- 2026-11-26: Opponent drives are chosen once (menu + pause switch) instead of a prompt every drive. Fixed the prompt appearing when the ball was actually coming back to you. Settings bar now has 6 items (6 across / 3 + 3 / 2 columns). `__qb.proceed(out)` test hook.
