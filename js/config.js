@@ -37,7 +37,7 @@ export const DIFFICULTY = {
 };
 
 export const DEFAULT_SETTINGS = {
-  quarterMinutes: 5,
+  quarterMinutes: 2,
   difficulty: 'pro',
   sensitivity: 1.0,
   showTags: true,

@@ -42,13 +42,17 @@ Tokens live at the top of `css/style.css`. Rules:
 
 `window.__qb` exposes hooks: `start()`, `pickId(id)`, `menu(cat, sub)`, `snap()`, `step(seconds)` (fixed-step sim that works even when the tab is hidden), `throwAt(x, z, power)`, `look(yaw, pitch)`, `pause()/resume()`, `hud` (e.g. `hud.banner(...)`), `preview(power)`, `shot(name)` (POSTs a canvas JPEG; needs a debug receiver). Balance has been checked with scripted batches of 40–90 plays per change.
 
+## To-do (James's list, 2026-11-26)
+
+- **Big:** play vs friends (multiplayer); replays after big plays.
+- **Eventually:** other positions (play as any position in first person); find a website to host it.
+
 ## Not done yet / ideas
 
-- Replay camera after big plays; more celebration/tackle animations (stage 5 polish).
+- More celebration/tackle animations (stage 5 polish).
 - Screens, RPOs, QB rollouts; audibling individual routes.
 - Player-model art pass (currently clean but blocky).
 - James has played it with a real mouse (Chrome, 2026-11-26) and the UI is approved. Still to tune from real play: aim sensitivity, pass-rush speed.
-- Other positions (the original idea: play as any position in first person).
 
 ## Change log
 
@@ -56,3 +60,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Pause menu, 6 formations, hold-for-power throws, play clock waits during play selection.
 - 2026-11-26: Throws leave exactly along the crosshair; run game, play action, kneel/spike; Madden-style play-call menu.
 - 2026-11-26: UI polish (design tokens, broadcast score bug, playbook cards, two-column pause screen, big-play banner vs lower-third). Landing marker iterated with James to: flat ring + deep-throw beam + ▼ chevron that hides near the crosshair.
+- 2026-11-26: Shorter games: quarter options are now 1/2/3/5/8 min, default 2 (was 5; 15 removed). Opponent drive time already scales with quarter length.
