@@ -186,23 +186,60 @@ export class Markers {
     this.aimPulse = new THREE.Mesh(flat(new THREE.RingGeometry(0.92, 1.0, 48)), this.aimMats.pulse);
     this.aimPulse.renderOrder = 6;
     this.aimSpot.add(this.aimPulse);
-    this.aimBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8).translate(0, 0.65, 0), this.aimMats.beacon);
-    this.aimBeacon.renderOrder = 7;
-    this.aim.add(this.aimBeacon);
-    // upright dot at catch height: always faces the camera, so it stays readable far downfield
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const g = c.getContext('2d');
-    // a simple dot: dark outline for contrast, solid center (tinted by power color)
-    g.fillStyle = 'rgba(5,8,15,0.65)'; g.beginPath(); g.arc(64, 64, 34, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 25, 0, Math.PI * 2); g.fill();
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.aimMats.reticle = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
-    this.aimReticle = new THREE.Sprite(this.aimMats.reticle);
-    this.aimReticle.position.y = 1.3;
-    this.aimReticle.renderOrder = 9;
-    this.aim.add(this.aimReticle);
+    // soft glow on the turf under the ring, so the spot itself lights up
+    const glowTex = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(0.45, 'rgba(255,255,255,0.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    this.aimMats.glow = new THREE.MeshBasicMaterial({ map: glowTex, color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
+    const glow = new THREE.Mesh(flat(new THREE.PlaneGeometry(3.6, 3.6)), this.aimMats.glow);
+    glow.renderOrder = 4;
+    this.aimSpot.add(glow);
+
+    // light beam rising from the landing spot (deep throws): a vertical shape doesn't get squashed
+    // by distance the way a flat ring does. Bright at the turf, fading upward, soft edges.
+    const beamTex = (() => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+      const g = c.getContext('2d');
+      const img = g.createImageData(64, 256);
+      for (let y = 0; y < 256; y++) {
+        const v = y / 255;                                   // 0 = top, 1 = bottom (turf)
+        const fadeUp = Math.pow(v, 1.6);
+        for (let x = 0; x < 64; x++) {
+          const u = (x - 31.5) / 32;
+          const across = Math.exp(-u * u * 5) * 0.55 + Math.exp(-u * u * 40) * 0.6;   // soft body + bright core
+          const a = Math.min(1, across * fadeUp);
+          const i = (y * 64 + x) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+          img.data[i + 3] = Math.round(a * 255);
+        }
+      }
+      g.putImageData(img, 0, 0);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    this.aimMats.beam = new THREE.MeshBasicMaterial({ map: beamTex, color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    this.aimBeam = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), this.aimMats.beam);
+    this.aimBeam.renderOrder = 9;
+    this.aim.add(this.aimBeam);
+    // waypoint chevron at the top of the beam: constant size on screen, points down at the spot
+    const chevTex = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const tri = () => { g.beginPath(); g.moveTo(20, 30); g.lineTo(108, 30); g.lineTo(64, 104); g.closePath(); };
+      g.lineJoin = 'round';
+      tri(); g.lineWidth = 16; g.strokeStyle = 'rgba(5,8,15,0.7)'; g.stroke();
+      tri(); g.fillStyle = '#ffffff'; g.fill();
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    this.aimMats.chev = new THREE.SpriteMaterial({ map: chevTex, color: '#ffffff', transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false });
+    this.aimChev = new THREE.Sprite(this.aimMats.chev);
+    this.aimChev.center.set(0.5, 0.1);          // anchor at the tip
+    this.aimChev.renderOrder = 10;
+    this.aim.add(this.aimChev);
     this.aim.visible = false;
     scene.add(this.aim);
   }
@@ -243,29 +280,35 @@ export class Markers {
     this.routeMat.opacity = 0.92 * o; this.blockMat.opacity = 0.9 * o; this.hotMat.opacity = 0.92 * o;
     this.routes.visible = o > 0.01;
   }
-  // dist: yards from the QB to the landing spot (drives how prominent the upright target is)
-  // fromX/fromZ: where the QB is standing (the ring tilts toward him on deep throws)
+  // Fade the chevron out when it sits near the crosshair (screen center) so it never covers your aim.
+  fadeChevNearCrosshair(camera) {
+    if (!this.aim.visible || !this.aimChev.visible) return;
+    const v = this.aimChev.getWorldPosition(new THREE.Vector3()).project(camera);
+    const d = Math.hypot(v.x * camera.aspect, v.y);           // distance from center, in screen-height units
+    const k = Math.min(1, Math.max(0, (d - 0.14) / 0.12));    // gone within ~7% of screen height, full by ~13%
+    this.aimMats.chev.opacity = (this.chevFade ?? 1) * k * k * (3 - 2 * k);
+  }
+  // dist: yards from the QB to the landing spot; fromX/fromZ: where the QB stands (beam faces him)
   setAim(x, z, visible, color = '#ffffff', scale = 1, dist = 20, fromX = x, fromZ = z + 10) {
     this.aim.visible = visible;
     if (!visible) return;
     this.aim.position.set(x, 0.05, z);
-    for (const k of ['ring', 'fill', 'tick', 'pulse', 'beacon', 'reticle']) this.aimMats[k].color.set(color);
+    for (const k of ['ring', 'fill', 'tick', 'pulse', 'glow', 'beam', 'chev']) this.aimMats[k].color.set(color);
     this.aimSpot.scale.setScalar(scale);
-    // Seen from eye height, a flat ring far away is almost edge-on. Tilt it up toward the QB
-    // as distance grows (flat under ~15 yds, ~55 deg by ~50 yds). It stays centered on the landing
-    // spot; the marker draws over the turf, so the lower half still shows.
-    const tk = Math.min(1, Math.max(0, (dist - 15) / 35));
-    const tilt = tk * 0.95;
-    this.aimSpot.rotation.order = 'YXZ';
-    this.aimSpot.rotation.set(tilt, Math.atan2(fromX - x, fromZ - z), 0);
-    // the upright target is for deep throws only, where the flat ring is seen almost edge-on:
-    // hidden under ~18 yds, fading in to full by ~28 yds, sized to stay similar on screen
-    const k = Math.min(1, Math.max(0, (dist - 18) / 10));
+    // beam: off on short throws, fades in from ~15 to ~25 yds; grows with distance so it
+    // stays a similar size on screen; always turned toward the QB
+    const k = Math.min(1, Math.max(0, (dist - 15) / 10));
     const fade = k * k * (3 - 2 * k);
-    this.aimReticle.visible = this.aimBeacon.visible = fade > 0.01;
-    this.aimMats.reticle.opacity = fade;
-    this.aimMats.beacon.opacity = 0.75 * fade;
-    this.aimReticle.scale.setScalar(Math.min(1.1, Math.max(0.4, dist * 0.03)));
+    this.aimBeam.visible = this.aimChev.visible = fade > 0.01;
+    const bh = Math.min(6.5, Math.max(2, dist * 0.1));   // short enough that the chevron stays below the crosshair
+    this.aimBeam.scale.set(Math.min(2.6, Math.max(0.5, dist * 0.042)), bh, 1);
+    this.aimBeam.rotation.y = Math.atan2(fromX - x, fromZ - z);
+    this.aimMats.beam.opacity = fade * (0.85 + 0.15 * Math.sin(performance.now() / 160));
+    // chevron sits on top of the beam and bobs gently
+    this.aimChev.position.y = bh + 0.4 + Math.sin(performance.now() / 260) * 0.25 * (bh / 6);
+    this.aimChev.scale.setScalar(0.045);
+    this.aimMats.chev.opacity = fade;
+    this.chevFade = fade;
     const ph = (performance.now() / 900) % 1;   // expanding pulse
     this.aimPulse.scale.setScalar(1 + ph * 0.7);
     this.aimMats.pulse.opacity = 0.65 * (1 - ph);
