@@ -80,63 +80,51 @@
     </div>
   </div>
 
-  <!-- start menu: left panel over the live stadium -->
+  <!-- start menu -->
   <div id="menu">
-    <div class="menu-stripe" aria-hidden="true"></div>
-    <aside class="menu-panel">
-      <header class="menu-brand">
-        <h1>POCKET<br>PRESENCE</h1>
-        <p class="menu-tag">Football from inside the helmet. Play any position.</p>
-        <div class="matchup"><span class="home">HARBOR HAWKS</span><em>vs</em><span class="away">PRAIRIE BLAZE</span></div>
-      </header>
-
-      <section class="menu-sec">
-        <button id="btnStart" class="btn primary menu-cta">KICK OFF <span>vs computer</span></button>
-      </section>
-
-      <section class="menu-sec" id="mpPanel">
-        <div class="menu-label">Play a friend</div>
-        <button id="btnHost" class="btn menu-wide">CREATE GAME</button>
-        <div id="mpCode" class="mp-code" aria-live="polite"></div>
-        <div id="mpHostStatus" class="mp-status">You'll be the Harbor Hawks.</div>
-        <div class="mp-join">
-          <span class="mp-got">Got a code?</span>
-          <input id="mpCodeIn" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" aria-label="Room code">
-          <button id="btnJoin" class="btn primary">JOIN</button>
+    <div class="menu-inner">
+      <div class="menu-kicker">FIRST-PERSON QUARTERBACK</div>
+      <h1>POCKET<br>PRESENCE</h1>
+      <div class="matchup"><span class="home">HARBOR HAWKS</span><em>vs</em><span class="away">PRAIRIE BLAZE</span></div>
+      <div class="opts">
+        <label>Quarter length
+          <select id="optQuarter"><option value="1">1 min</option><option value="2" selected>2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="8">8 min</option></select>
+        </label>
+        <label>Difficulty
+          <select id="optDiff"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allpro">All-Pro</option></select>
+        </label>
+        <label>Your offense position
+          <select id="optPosOff" class="pos-select" data-side="off"></select>
+        </label>
+        <label>Your defense position
+          <select id="optPosDef" class="pos-select" data-side="def"></select>
+        </label>
+        <label>Mouse sensitivity
+          <input id="optSens" type="range" min="0.3" max="2.5" step="0.1" value="1">
+        </label>
+      </div>
+      <div class="menu-buttons">
+        <button id="btnStart" class="btn primary">KICK OFF</button>
+        <button id="btnFriend" class="btn">PLAY A FRIEND</button>
+      </div>
+      <div id="mpPanel" class="mp-panel hidden">
+        <div class="mp-col">
+          <div class="eyebrow">Host</div>
+          <button id="btnHost" class="btn">CREATE GAME</button>
+          <div id="mpCode" class="mp-code" aria-live="polite"></div>
+          <div id="mpHostStatus" class="mp-status">You play the Harbor Hawks. Uses the quarter length and difficulty above.</div>
         </div>
-        <div id="mpJoinStatus" class="mp-status">Joining makes you the Prairie Blaze.</div>
-      </section>
-
-      <section class="menu-sec">
-        <div class="menu-label">Your positions</div>
-        <div class="menu-pos">
-          <label><span>Offense</span><select id="optPosOff" class="pos-select" data-side="off"></select></label>
-          <label><span>Defense</span><select id="optPosDef" class="pos-select" data-side="def"></select></label>
-        </div>
-      </section>
-
-      <section class="menu-sec">
-        <div class="menu-label">Game settings</div>
-        <div class="menu-row"><span>Quarter</span>
-          <div class="segmented seg-menu" data-for="optQuarter" role="radiogroup" aria-label="Quarter length">
-            <button role="radio" data-v="1">1m</button><button role="radio" data-v="2">2m</button><button role="radio" data-v="3">3m</button><button role="radio" data-v="5">5m</button><button role="radio" data-v="8">8m</button>
+        <div class="mp-col">
+          <div class="eyebrow">Join</div>
+          <div class="mp-join">
+            <input id="mpCodeIn" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
+            <button id="btnJoin" class="btn primary">JOIN</button>
           </div>
+          <div id="mpJoinStatus" class="mp-status">You play the Prairie Blaze.</div>
         </div>
-        <div class="menu-row"><span>Difficulty</span>
-          <div class="segmented seg-menu" data-for="optDiff" role="radiogroup" aria-label="Difficulty">
-            <button role="radio" data-v="rookie">Rookie</button><button role="radio" data-v="pro">Pro</button><button role="radio" data-v="allpro">All-Pro</button>
-          </div>
-        </div>
-        <div class="menu-row"><span>Mouse</span><input id="optSens" class="slider" type="range" min="0.3" max="2.5" step="0.1" value="1" aria-label="Mouse sensitivity"></div>
-        <select id="optQuarter" class="sr-only" tabindex="-1" aria-hidden="true"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="5">5</option><option value="8">8</option></select>
-        <select id="optDiff" class="sr-only" tabindex="-1" aria-hidden="true"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allpro">All-Pro</option></select>
-      </section>
-
-      <footer class="menu-foot">
-        <p id="menuHelp" class="menu-help"></p>
-        <button id="btnHowTo" class="menu-link">How to play</button>
-      </footer>
-    </aside>
+      </div>
+      <div class="menu-help" id="menuHelp"></div>
+    </div>
   </div>
 
   <div id="help" class="hidden">

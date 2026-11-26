@@ -53,7 +53,6 @@ Tokens live at the top of `css/style.css`. Rules:
 - One corner radius (`--r: 3px`), one transition speed (`--t: 160ms`). The angled "broadcast cut" (`--cut`) is the signature detail and is only used on the score bug and the big-play banner.
 - Results: TDs, picks, turnovers and 20+ yard plays get the big slab banner (`#banner`). Routine plays get a small lower-third (`#notice`) with a colored edge (green gain, red bad, gold first down).
 - Landing marker = flat ring on the turf (dark halo, solid ring, tinted fill, ticks, pulse, soft ground glow), scaled small up close and larger downfield. On deep throws (fades in ~15→25 yds) a soft light beam rises from the spot, topped by a ▼ waypoint chevron that stays a constant size on screen. The chevron fades out whenever it is near the crosshair. Tried and rejected: tilting the ring toward the QB (looked like a floating sticker) and an upright reticle/dot. Power colors are white → gold → orange (green vanished on the turf).
-- Start menu (2026-11-26, modeled loosely on Stihball's menu James liked): a solid left panel with the slanted cut + gold stripe, the live stadium on the right with a slow high drift camera (`state === 'menu'` in `renderFrame`; it used to sit inside the center's helmet). Sections: KICK OFF vs computer; Play a friend (Create game + inline "Got a code? ABCD JOIN", always visible); Your positions; Game settings (quarter length + difficulty as segmented buttons driving hidden selects, mouse slider). Copy updated for "play any position" (no more "first-person quarterback").
 - Pause screen: left column = score + menu list, right column = settings (segmented difficulty, gold slider, switches). In-game panels hide while paused; the score bug stays visible.
 
 ## Architecture quick map
@@ -104,4 +103,3 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Online replays only skip once both players press Space.
 - 2026-11-26: Play any position (QB/RB/WR/OL, all 11 on defense), switchable every play; computer QB; defensive play calls; single player can play the opponent's drives on defense; multiplayer has one player on each side every play.
 - 2026-11-26: Positions picked on the start menu (change in pause settings only); computer QB targets a human receiver much more; single player asks play-or-simulate on every opponent drive.
-- 2026-11-26: Start menu redesign: left panel over the live stadium, clear sections, segmented settings, updated text, proper backdrop camera.

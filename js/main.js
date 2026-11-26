@@ -132,17 +132,8 @@ const canThrowLocal = () => (mp.role === 'guest' ? sim.netCanThrow : sim.canThro
 // ------------------------------------------------------------------ menu
 const menu = document.getElementById('menu');
 document.getElementById('menuHelp').innerHTML =
-  'Mouse to look, <b>WASD</b> to move, <b>Shift</b> to sprint, <b>Space</b> to snap. As QB, hold <b>left click</b> to build power and release to throw.';
-document.getElementById('btnHowTo').addEventListener('click', () => toggleHelp(true));
-// segmented controls on the menu drive their (hidden) selects
-for (const seg of document.querySelectorAll('.seg-menu')) {
-  const sel = document.getElementById(seg.dataset.for);
-  const sync = () => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === sel.value)));
-  seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { sel.value = b.dataset.v; sync(); }));
-  seg.sync = sync;
-  sync();
-}
-const syncMenuSegs = () => document.querySelectorAll('.seg-menu').forEach((seg) => seg.sync && seg.sync());
+  'You are the quarterback. Mouse to look, <b>hold left click</b> to build power and release to throw where you are looking. ' +
+  'WASD to move, Shift to sprint, Space to snap. Press <b>H</b> in game for all controls.';
 document.getElementById('btnStart').addEventListener('click', startGame);
 document.getElementById('btnHelpClose').addEventListener('click', () => toggleHelp(false));
 document.getElementById('btnResume').addEventListener('click', () => resume());
@@ -216,7 +207,6 @@ function startGame() {
 
 function quitToMenu() {
   closePauseUI();
-  syncMenuSegs();
   mpLeave();
   hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   hud.show(false);
@@ -925,15 +915,7 @@ function renderFrame(dt) {
   }
   shake = Math.max(0, shake - dt * 2.2);
   const sh = shake * shake * 0.06;
-  if (state === 'menu') {
-    // menu backdrop: a slow, high drift around the formation, framed to the right of the menu panel
-    const a = 0.55 + Math.sin(time * 0.06) * 0.35;
-    const cz = (game ? game.losZ : 25) - 4;
-    camera.position.set(Math.sin(a) * 24, 8.5 + Math.sin(time * 0.05) * 1.2, cz + Math.cos(a) * 24);
-    camera.lookAt(Math.sin(a) * 24 - Math.sin(a + 0.35) * 30, 1.2, cz + Math.cos(a) * 24 - Math.cos(a + 0.35) * 30);
-    viewmodel.set('hidden');
-    sim.fpKey = null;
-  } else if (replaying) {
+  if (replaying) {
     replayCam(dt);
     viewmodel.set('hidden');
   } else {
@@ -1182,6 +1164,7 @@ function guestMsg(m) {
       game = makeGuestGame();
       pcCat = 1; pcSub = [0, 0, 0, 0];
       menu.classList.add('hidden');
+      document.getElementById('mpPanel').classList.add('hidden');
       hud.hideModal(); hud.hidePlaycall(); hud.hideBanner();
       hud.show(true);
       state = 'modal';
@@ -1282,6 +1265,7 @@ function mpLost() {
 }
 function setMpStatus(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
 
+document.getElementById('btnFriend').addEventListener('click', () => document.getElementById('mpPanel').classList.toggle('hidden'));
 document.getElementById('btnHost').addEventListener('click', async () => {
   audio.init();
   if (mpRoom || isMP()) return;
