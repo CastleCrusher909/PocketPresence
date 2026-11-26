@@ -85,7 +85,7 @@ document.getElementById('btnControls').addEventListener('click', () => toggleHel
 document.getElementById('btnQuit').addEventListener('click', () => quitToMenu());
 document.getElementById('btnRestart').addEventListener('click', (e) => {
   const b = e.currentTarget;
-  if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'CLICK AGAIN TO RESTART'; return; }
+  if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.innerHTML = '<span>Click again to restart</span>'; return; }
   closePauseUI();
   hud.hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   startGame();
@@ -98,10 +98,23 @@ pDiff.addEventListener('change', () => { settings.difficulty = pDiff.value; sim.
 pSound.addEventListener('change', () => { settings.sound = pSound.checked; audio.setEnabled(pSound.checked); });
 pTags.addEventListener('change', () => { showTags = pTags.checked; });
 pRoutes.addEventListener('change', () => { showRoutes = pRoutes.checked; });
+// segmented difficulty control drives the (hidden) select
+document.querySelectorAll('#pDiffSeg button').forEach((btn) => btn.addEventListener('click', () => {
+  pDiff.value = btn.dataset.v;
+  pDiff.dispatchEvent(new Event('change'));
+  syncPauseUI();
+}));
+// sliders show their filled portion in gold
+function sliderFill(el) { el.style.setProperty('--fill', `${((el.value - el.min) / (el.max - el.min)) * 100}%`); }
+const optSens = document.getElementById('optSens');
+optSens.addEventListener('input', () => sliderFill(optSens));
+sliderFill(optSens);
 function syncPauseUI() {
   pSens.value = settings.sensitivity;
+  sliderFill(pSens);
   document.getElementById('pSensVal').textContent = `${(+settings.sensitivity).toFixed(1)}×`;
   pDiff.value = settings.difficulty;
+  document.querySelectorAll('#pDiffSeg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === settings.difficulty)));
   pSound.checked = settings.sound !== false;
   pTags.checked = showTags;
   pRoutes.checked = showRoutes;
@@ -430,14 +443,17 @@ function pause() {
   syncPauseUI();
   const g = game;
   document.getElementById('pauseScore').innerHTML = g
-    ? `<b>${TEAMS.home.abbr} ${g.score.home} – ${TEAMS.away.abbr} ${g.score.away}</b> · ${g.quarterText()} ${g.clockText()} · ${g.downText()} at ${g.spotText()}<br>` +
-      `${g.stats.comp}/${g.stats.att}, ${g.stats.yds} yds, ${g.stats.td} TD, ${g.stats.int} INT`
+    ? `<b>${TEAMS.home.abbr} ${g.score.home} – ${g.score.away} ${TEAMS.away.abbr}</b>` +
+      `${g.quarterText()} qtr ${g.clockText()} · ${g.downText()} at ${g.spotText()}<br>` +
+      `You: ${g.stats.comp}/${g.stats.att}, ${g.stats.yds} yds, ${g.stats.td} TD, ${g.stats.int} INT`
     : '';
   const rb = document.getElementById('btnRestart');
-  rb.classList.remove('confirm'); rb.textContent = 'RESTART GAME';
+  rb.classList.remove('confirm'); rb.innerHTML = '<span>Restart game</span>';
   document.getElementById('pause').classList.remove('hidden');
+  document.body.classList.add('paused');
 }
 function closePauseUI() {
+  document.body.classList.remove('paused');
   document.getElementById('pause').classList.add('hidden');
   document.getElementById('help').classList.add('hidden');
 }
@@ -605,8 +621,8 @@ function update(dt) {
   if (state === 'live' && charging) {
     const a = previewLanding(charge);
     aimYds = Math.hypot(a.x - qb.x, a.z - qb.z);
-    const col = charge < 0.4 ? '#6dff8f' : charge < 0.75 ? '#ffd21f' : '#ff8a3d';
-    markers.setAim(a.x, a.z, true, col, 0.8 + aimYds / 40);
+    const col = charge < 0.4 ? '#ffffff' : charge < 0.75 ? '#f5c518' : '#ff8a3d';
+    markers.setAim(a.x, a.z, true, col, clamp(aimYds / 13, 1, 3));
   } else markers.setAim(0, 0, false);
 
   // ---- crowd / stadium ----
@@ -627,7 +643,7 @@ function update(dt) {
     hud.scorebug(game);
     const w = window.innerWidth, h = window.innerHeight;
     const tagsOn = showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (sim.carrier === qb || sim.ball.state === 'snap') && !sim.qbRunner));
-    hud.tags(sim, camera, tagsOn, w, h);
+    hud.tags(sim, camera, tagsOn, w, h, charging);
     hud.meter(charging, charge, sim.canThrow() || state !== 'live', aimYds);
     hud.crosshair(state === 'live' || state === 'presnap');
     if (state === 'presnap') {
@@ -683,7 +699,7 @@ window.__qb = {
     pitch = disc < 0 ? Math.PI / 4 : Math.atan((v * v - Math.sqrt(disc)) / (g * d));
     return sim.throwBall(releasePoint(), aimDir(), p);
   },
-  pause, resume,
+  pause, resume, hud,
   preview: (p) => previewLanding(p),
   modal: () => hud.modalActions && hud.modalActions[0].run(),
   setTime: (s) => { if (game) game.clock = s; },

@@ -8,7 +8,7 @@ export class HUD {
   constructor() {
     this.el = {
       hud: $('#hud'), crosshair: $('#crosshair'), meterFill: $('#meterFill'), meterLabel: $('#meterLabel'),
-      tags: $('#tags'), banner: $('#banner'), prompt: $('#prompt'), toast: $('#toast'),
+      tags: $('#tags'), banner: $('#banner'), notice: $('#notice'), prompt: $('#prompt'), toast: $('#toast'),
       scorebug: $('#scorebug'), pcStats: $('#pcStats'), playcall: $('#playcall'), pcallCards: $('#pcallCards'),
       pcallTitle: $('#pcallTitle'), vignette: $('#vignette'), fade: $('#fade'), modal: $('#modal'),
     };
@@ -29,7 +29,7 @@ export class HUD {
     sb.querySelector('.home .sb-score').textContent = game.score.home;
     sb.querySelector('.away .sb-score').textContent = game.score.away;
     sb.querySelector('.home').classList.add('poss');
-    sb.querySelector('.sb-qtr').textContent = game.quarterText();
+    sb.querySelector('.sb-qtr').textContent = game.quarter > 4 ? 'OT' : `${game.quarterText()} QTR`;
     sb.querySelector('.sb-clock').textContent = game.clockText();
     sb.querySelector('.sb-down').textContent = game.downText();
     sb.querySelector('.sb-spot').textContent = game.spotText();
@@ -54,7 +54,7 @@ export class HUD {
     }
     const c = Math.min(1, power);
     this.el.meterFill.style.strokeDasharray = `${this.meterCirc * c} 999`;
-    const color = c < 0.4 ? '#6dff8f' : c < 0.75 ? '#ffd21f' : '#ff8a3d';
+    const color = c < 0.4 ? '#ffffff' : c < 0.75 ? '#f5c518' : '#ff8a3d';
     this.el.meterFill.style.stroke = color;
     this.el.meterLabel.textContent = `${Math.round(c * 100)}% · ${Math.round(yards)} YDS`;
     this.el.meterLabel.style.color = color;
@@ -63,7 +63,7 @@ export class HUD {
   crosshair(v) { this.el.crosshair.classList.toggle('hidden', !v); }
 
   // receiver tags positioned over each eligible receiver
-  tags(sim, camera, visible, w, h) {
+  tags(sim, camera, visible, w, h, aiming = false) {
     const box = this.el.tags;
     const seen = new Set();
     if (visible) {
@@ -83,7 +83,9 @@ export class HUD {
         el.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
         el.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
         const sep = sim.separation(p);
-        el.className = `tag ${sep > 3 ? 'open' : sep > 1.6 ? 'mid' : 'covered'}`;
+        const px = (v.x * 0.5 + 0.5) * w, py = (-v.y * 0.5 + 0.5) * h;
+        const nearAim = aiming && Math.hypot(px - w / 2, py - h / 2) < 110;
+        el.className = `tag ${sep > 3 ? 'open' : sep > 1.6 ? 'mid' : 'covered'}${nearAim ? ' dim' : ''}`;
         el.children[0].textContent = p.key === 'RB' ? 'RB' : p.key;
         el.children[1].textContent = `#${p.num}`;
         el.children[2].textContent = (ROUTES[p.routeName]?.name || '').toUpperCase();
@@ -92,19 +94,38 @@ export class HUD {
     for (const [k, el] of this.tagEls) if (!seen.has(k)) el.style.display = 'none';
   }
 
+  // Big moments get the full broadcast slab; routine results get a small lower-third notice.
   banner(head, sub = '', note = '', big = false, ms = 2600) {
-    const b = this.el.banner;
-    b.classList.remove('hidden');
-    b.classList.toggle('big', big);
-    b.querySelector('.b-head').textContent = head;
-    b.querySelector('.b-sub').textContent = sub;
-    b.querySelector('.b-note').textContent = note;
-    // restart animation
-    b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+    const H = head.toUpperCase();
+    const major = big || /TOUCHDOWN|INTERCEPT|PICK SIX|FUMBLE|SAFETY|TURNOVER|TAKEAWAY|DEFENSIVE|TWO-POINT TRY GOOD/.test(H);
     clearTimeout(this.bannerTimer);
-    if (ms) this.bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
+    clearTimeout(this.noticeTimer);
+    if (major) {
+      this.el.notice?.classList.add('hidden');
+      const b = this.el.banner;
+      const td = /TOUCHDOWN|TWO-POINT TRY GOOD/.test(H) && !/DEFENSIVE|PICK SIX/.test(H);
+      const theirs = /INTERCEPT|PICK SIX|FUMBLE|SAFETY|TURNOVER|DEFENSIVE/.test(H);
+      b.className = `${td ? 'td team-home' : theirs ? 'team-away' : ''}`;
+      b.querySelector('.b-kicker').textContent = td ? TEAMS.home.name : theirs ? TEAMS.away.name : '';
+      b.querySelector('.b-head').textContent = head;
+      b.querySelector('.b-sub').textContent = sub;
+      b.querySelector('.b-note').textContent = note;
+      b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+      if (ms) this.bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
+      return;
+    }
+    this.el.banner.classList.add('hidden');
+    const n = this.el.notice;
+    const bad = /SACK|INCOMPLETE|LOSS|NO GOOD|DELAY|FAILED|INTERCEPT|BLOCKED/.test(H);
+    const gold = /FIRST DOWN/.test(sub.toUpperCase()) || /GOOD/.test(H);
+    const good = /GAIN/.test(H);
+    n.className = gold ? 'gold' : bad ? 'bad' : good ? 'good' : '';
+    n.querySelector('.n-head').textContent = head;
+    n.querySelector('.n-sub').textContent = [sub, note].filter(Boolean).join(' · ');
+    n.style.animation = 'none'; void n.offsetWidth; n.style.animation = '';
+    if (ms) this.noticeTimer = setTimeout(() => n.classList.add('hidden'), ms);
   }
-  hideBanner() { this.el.banner.classList.add('hidden'); }
+  hideBanner() { this.el.banner.classList.add('hidden'); this.el.notice?.classList.add('hidden'); }
 
   prompt(html) {
     const p = this.el.prompt;
@@ -166,7 +187,7 @@ export class HUD {
       items.forEach((it, i) => {
         const c = document.createElement('button');
         c.className = `pcard special ${it.disabled ? 'off' : ''}`;
-        c.innerHTML = `<div class="k">${keyOf(i)}</div><div class="big">${it.label}</div><div class="sm">${it.sub}</div>`;
+        c.innerHTML = `<span class="kb k">${keyOf(i)}</span><div class="big">${it.label}</div><div class="sm">${it.sub}</div>`;
         if (!it.disabled) c.addEventListener('click', (e) => { e.stopPropagation(); it.action(); });
         cards.appendChild(c);
       });
@@ -176,7 +197,7 @@ export class HUD {
     plays.forEach((play, idx) => {
       const c = document.createElement('button');
       c.className = 'pcard';
-      c.innerHTML = `<div class="k">${keyOf(idx)}</div><div class="nm">${play.name}</div><div class="fm">${(FORMATIONS.find((f) => f.id === play.form)?.name || '').toUpperCase()}</div>${playSVG(play)}`;
+      c.innerHTML = `<div class="pc-top"><span class="kb k">${keyOf(idx)}</span><span class="nm">${play.name}</span></div><div class="fm">${FORMATIONS.find((f) => f.id === play.form)?.name || ''}</div>${playSVG(play)}`;
       c.title = play.tip || '';
       c.addEventListener('click', (e) => { e.stopPropagation(); onPick(play); });
       cards.appendChild(c);
@@ -213,8 +234,8 @@ function playSVG(play) {
   const sx = (x) => ((x + 26.7) / 53.4) * W;
   const sy = (z) => ((z + 26) / 34) * H;
   let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
-  s += `<line x1="0" y1="${sy(0)}" x2="${W}" y2="${sy(0)}" stroke="#4aa3ff" stroke-width="1.5"/>`;
-  for (let z = -25; z <= 5; z += 5) s += `<line x1="0" y1="${sy(z)}" x2="${W}" y2="${sy(z)}" stroke="rgba(255,255,255,.25)" stroke-width="1"/>`;
+  s += `<line x1="0" y1="${sy(0)}" x2="${W}" y2="${sy(0)}" stroke="#5aa9ff" stroke-width="2"/>`;
+  for (let z = -25; z <= 5; z += 5) s += `<line x1="0" y1="${sy(z)}" x2="${W}" y2="${sy(z)}" stroke="rgba(255,255,255,.18)" stroke-width="1"/>`;
   for (const k of ['X', 'H', 'Y', 'Z', 'RB']) {
     let r = play.routes[k];
     const p = F[k];
@@ -245,7 +266,7 @@ function playSVG(play) {
     }
     const rt = buildRoute(r, p.x, p.z, 0, play.rbSide || 1, k);
     const pts = [[p.x, p.z], ...rt.pts].map(([x, z]) => [sx(x), sy(Math.max(z, -25.5))]);
-    s += `<polyline points="${pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="#ffd21f" stroke-width="2.2" stroke-linejoin="round"/>`;
+    s += `<polyline points="${pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="#ffd21f" stroke-width="2.6" stroke-linejoin="round"/>`;
     const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
     const ang = Math.atan2(by - ay, bx - ax);
     const ah = (a) => `${bx + Math.cos(a) * 6},${by + Math.sin(a) * 6}`;

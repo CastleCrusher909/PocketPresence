@@ -12,6 +12,16 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Zone defenders read the QB's eyes** (look direction) and bite on pump fakes and play action. This is the main reason first person matters for gameplay.
 - Runs: the QB hands off automatically and you watch from your eyes. QB Sneak / QB Draw you carry yourself.
 
+## UI design system (ui-polish branch, 2026-11-26)
+
+Tokens live at the top of `css/style.css`. Rules:
+- **Gold (`--gold`) only means selected / important.** Team navy/red only appear on team elements (score bug, badges, team-colored banner edges).
+- Type: Barlow Condensed for headings, labels and numbers (tabular numerals for clock/score); regular-width Barlow for small body text. Minimum text size 12px.
+- One corner radius (`--r: 3px`), one transition speed (`--t: 160ms`). The angled "broadcast cut" (`--cut`) is the signature detail and is only used on the score bug and the big-play banner.
+- Results: TDs, picks, turnovers and 20+ yard plays get the big slab banner (`#banner`). Routine plays get a small lower-third (`#notice`) with a colored edge (green gain, red bad, gold first down).
+- Landing marker = dark halo + solid ring + tinted fill + ticks + pulse on the turf, plus an upright camera-facing reticle at catch height on a stem. A flat ring alone is unreadable past ~15 yds because you see it edge-on. Power colors are white → gold → orange (green vanished on the turf).
+- Pause screen: left column = score + menu list, right column = settings (segmented difficulty, gold slider, switches). In-game panels hide while paused; the score bug stays visible.
+
 ## Architecture quick map
 
 - `js/sim/play.js`: one live play. Player entities, steering, blocking pairs (`pass` / `drive` / `run`), man coverage via lagged receiver history, zone drops, ball flight, catch/INT/deflect, tackles, fumbles.

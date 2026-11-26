@@ -160,13 +160,57 @@ export class Markers {
     this.blockMat = new THREE.MeshBasicMaterial({ color: '#4aa3ff', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     this.hotMat = new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
 
-    // aim ring
-    const ring = new THREE.RingGeometry(0.55, 0.75, 40);
-    ring.rotateX(-Math.PI / 2);
-    this.aim = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, depthTest: false }));
-    this.aim.renderOrder = 5;
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20).rotateX(-Math.PI / 2), this.aim.material);
-    this.aim.add(dot);
+    // landing marker: dark halo for contrast on turf, solid ring, tinted fill, tick marks,
+    // a pulse, and a short beacon showing where the ball reaches catch height
+    const flat = (g) => g.rotateX(-Math.PI / 2);
+    const M = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false });
+    this.aim = new THREE.Group();
+    this.aimSpot = new THREE.Group();          // scaled with distance
+    this.aim.add(this.aimSpot);
+    this.aimMats = { ring: M('#ffffff', 1), fill: M('#ffffff', 0.22), tick: M('#ffffff', 1), pulse: M('#ffffff', 0.6), beacon: M('#ffffff', 0.75) };
+    const parts = [
+      [flat(new THREE.RingGeometry(0.6, 1.14, 48)), M('#05080f', 0.6), 5],
+      [flat(new THREE.CircleGeometry(0.7, 40)), this.aimMats.fill, 6],
+      [flat(new THREE.RingGeometry(0.72, 1.0, 48)), this.aimMats.ring, 7],
+      [flat(new THREE.CircleGeometry(0.15, 20)), M('#ffffff', 1), 8],
+    ];
+    for (const [g, m, o] of parts) { const mesh = new THREE.Mesh(g, m); mesh.renderOrder = o; this.aimSpot.add(mesh); }
+    for (let i = 0; i < 4; i++) {
+      const t = new THREE.Mesh(flat(new THREE.PlaneGeometry(0.16, 0.42)), this.aimMats.tick);
+      const a = i * Math.PI / 2;
+      t.position.set(Math.cos(a) * 1.36, 0, Math.sin(a) * 1.36);
+      t.rotation.y = -a + Math.PI / 2;
+      t.renderOrder = 7;
+      this.aimSpot.add(t);
+    }
+    this.aimPulse = new THREE.Mesh(flat(new THREE.RingGeometry(0.92, 1.0, 48)), this.aimMats.pulse);
+    this.aimPulse.renderOrder = 6;
+    this.aimSpot.add(this.aimPulse);
+    this.aimBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8).translate(0, 0.65, 0), this.aimMats.beacon);
+    this.aimBeacon.renderOrder = 7;
+    this.aim.add(this.aimBeacon);
+    // upright reticle at catch height: always faces the camera, so it stays readable far downfield
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const ringAt = (r, w, col) => { g.beginPath(); g.arc(64, 64, r, 0, Math.PI * 2); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
+    ringAt(44, 20, 'rgba(5,8,15,0.6)');
+    ringAt(44, 9, '#ffffff');
+    g.fillStyle = 'rgba(5,8,15,0.6)'; g.beginPath(); g.arc(64, 64, 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 6, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 4; i++) {
+      g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 2);
+      g.fillStyle = 'rgba(5,8,15,0.6)'; g.fillRect(-5, -63, 10, 20);
+      g.fillStyle = '#ffffff'; g.fillRect(-2.5, -61, 5, 16);
+      g.restore();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.aimMats.reticle = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    this.aimReticle = new THREE.Sprite(this.aimMats.reticle);
+    this.aimReticle.position.y = 1.3;
+    this.aimReticle.renderOrder = 9;
+    this.aim.add(this.aimReticle);
     this.aim.visible = false;
     scene.add(this.aim);
   }
@@ -210,8 +254,12 @@ export class Markers {
   setAim(x, z, visible, color = '#ffffff', scale = 1) {
     this.aim.visible = visible;
     if (!visible) return;
-    this.aim.position.set(x, 0.04, z);
-    this.aim.material.color.set(color);
-    this.aim.scale.setScalar(scale);
+    this.aim.position.set(x, 0.05, z);
+    for (const k of ['ring', 'fill', 'tick', 'pulse', 'beacon', 'reticle']) this.aimMats[k].color.set(color);
+    this.aimSpot.scale.setScalar(scale);
+    this.aimReticle.scale.setScalar(0.75 + scale * 0.45);
+    const ph = (performance.now() / 900) % 1;   // expanding pulse
+    this.aimPulse.scale.setScalar(1 + ph * 0.7);
+    this.aimMats.pulse.opacity = 0.65 * (1 - ph);
   }
 }
