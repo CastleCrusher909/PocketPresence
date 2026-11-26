@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /NOTES.md
+Disallow: /CLAUDE.md
+Disallow: /serve.py
+
+Sitemap: https://pocketpresence.pages.dev/sitemap.xml
