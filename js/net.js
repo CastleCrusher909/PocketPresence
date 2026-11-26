@@ -1,0 +1,87 @@
+// Peer-to-peer multiplayer over WebRTC, using PeerJS's free public broker to exchange the
+// initial handshake. The host's browser runs the real game; the guest sends inputs and
+// draws the host's snapshots. No game server needed (a dedicated server can come later).
+
+const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+const PREFIX = 'pocket-presence-qb-';
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O/1/I/L to avoid typos
+
+function loadPeerJS() {
+  if (window.Peer) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = PEERJS_URL;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Could not load the multiplayer library (are you online?)'));
+    document.head.appendChild(s);
+  });
+}
+
+const randomCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
+
+// Wraps a PeerJS data connection with a tiny message API.
+class Link {
+  constructor(peer, conn) {
+    this.peer = peer;
+    this.conn = conn;
+    this.handlers = [];
+    this.closeHandlers = [];
+    conn.on('data', (d) => this.handlers.forEach((h) => h(d)));
+    const closed = () => { if (this.closed) return; this.closed = true; this.closeHandlers.forEach((h) => h()); };
+    conn.on('close', closed);
+    conn.on('error', closed);
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
+  }
+  send(msg) { if (!this.closed && this.conn.open) this.conn.send(msg); }
+  onMessage(fn) { this.handlers.push(fn); }
+  onClose(fn) { this.closeHandlers.push(fn); }
+  close() { this.closed = true; try { this.conn.close(); } catch (e) { /* ignore */ } try { this.peer.destroy(); } catch (e) { /* ignore */ } }
+}
+
+// Host: get a room code, then wait for one friend to join.
+// Returns { code, waitForGuest(): Promise<Link>, cancel() }.
+export async function hostRoom() {
+  await loadPeerJS();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const code = randomCode();
+    const peer = new window.Peer(PREFIX + code, { debug: 0 });
+    const ok = await new Promise((resolve, reject) => {
+      peer.on('open', () => resolve(true));
+      peer.on('error', (e) => { if (e.type === 'unavailable-id') resolve(false); else reject(new Error(friendly(e))); });
+    });
+    if (!ok) { peer.destroy(); continue; }
+    let accept;
+    const guest = new Promise((r) => { accept = r; });
+    peer.on('connection', (conn) => {
+      conn.on('open', () => accept(new Link(peer, conn)));
+    });
+    return { code, waitForGuest: () => guest, cancel: () => peer.destroy() };
+  }
+  throw new Error('Could not get a room code. Try again.');
+}
+
+// Guest: connect to a host's room code. Returns a Link.
+export async function joinRoom(code) {
+  await loadPeerJS();
+  code = code.trim().toUpperCase();
+  const peer = new window.Peer({ debug: 0 });
+  await new Promise((resolve, reject) => {
+    peer.on('open', resolve);
+    peer.on('error', (e) => reject(new Error(friendly(e))));
+  });
+  return new Promise((resolve, reject) => {
+    const conn = peer.connect(PREFIX + code, { serialization: 'json' });
+    const t = setTimeout(() => reject(new Error('No game found with that code.')), 12000);
+    peer.on('error', (e) => { clearTimeout(t); reject(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : friendly(e))); });
+    conn.on('open', () => { clearTimeout(t); resolve(new Link(peer, conn)); });
+  });
+}
+
+function friendly(e) {
+  switch (e.type) {
+    case 'network': case 'server-error': case 'socket-error': return 'Could not reach the matchmaking service. Check your internet connection.';
+    case 'browser-incompatible': return 'This browser does not support peer-to-peer connections.';
+    case 'peer-unavailable': return 'No game found with that code.';
+    default: return e.message || String(e.type);
+  }
+}

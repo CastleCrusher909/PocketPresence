@@ -11,6 +11,7 @@ import { Game } from './game/rules.js';
 import { HUD } from './ui/hud.js';
 import { Input } from './input.js';
 import { GameAudio } from './audio.js';
+import { hostRoom, joinRoom } from './net.js';
 
 // ------------------------------------------------------------------ renderer / scene
 const canvas = document.getElementById('game');
@@ -44,7 +45,7 @@ const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-buildField(scene, renderer);
+const fieldGroup = buildField(scene, renderer);
 const stadium = buildStadium(scene);
 const markers = new Markers(scene);
 const viewmodel = new ViewModel(camera, TEAMS.home);
@@ -73,6 +74,17 @@ let pcCat = 1, pcSub = [0, 0, 0, 0];
 let boardMsg = null, boardMsgT = 0;
 let qbTackled = false;
 
+// ------------------------------------------------------------------ multiplayer state
+// role: solo | host | guest. The host runs the real game; the guest sends inputs and draws snapshots.
+const mp = { role: 'solo', link: null, myTeam: 'home', remoteIn: { mx: 0, mz: 0, sprint: false, yaw: 0 }, sendT: 0, menuOpen: false, awaitingPAT: false, offSeen: 'home', specInit: false };
+const isMP = () => mp.role !== 'solo';
+// is the local player the QB on this play?
+const localOffense = () => !game || mp.role === 'solo' || game.off === mp.myTeam;
+const remoteOffense = () => mp.role === 'host' && !!game && game.off !== mp.myTeam;
+const send = (m) => { if (mp.link) mp.link.send(m); };
+const myStats = () => (game.statsBy ? game.statsBy[mp.myTeam] : game.stats);
+const canThrowLocal = () => (mp.role === 'guest' ? sim.netCanThrow : sim.canThrow());
+
 // ------------------------------------------------------------------ menu
 const menu = document.getElementById('menu');
 document.getElementById('menuHelp').innerHTML =
@@ -87,7 +99,7 @@ document.getElementById('btnRestart').addEventListener('click', (e) => {
   const b = e.currentTarget;
   if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.innerHTML = '<span>Click again to restart</span>'; return; }
   closePauseUI();
-  hud.hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
+  hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   startGame();
 });
 // pause-menu settings apply immediately
@@ -130,18 +142,23 @@ function startGame() {
   pcCat = 1; pcSub = [0, 0, 0, 0];
   menu.classList.add('hidden');
   hud.show(true);
-  hud.modal({
+  if (mp.role === 'host') send({ t: 'start', quarterMinutes: settings.quarterMinutes });
+  applyPossession();
+  showModal({
     kicker: 'OPENING KICKOFF',
     title: `${TEAMS.home.name.toUpperCase()} RECEIVE`,
-    body: `Touchback. You start at your own 25.<br><span style="color:#a9b3c4">Tip: zone defenders read your eyes, so look them off before you throw.</span>`,
-    actions: [{ label: 'TAKE THE FIELD', key: 'Enter', run: () => { hud.hideModal(); game.startPossession(25); toPlaycall(); } }],
+    body: isMP()
+      ? `Touchback. ${TEAMS.home.name} start at their 25; ${TEAMS.away.name} get the ball after them.`
+      : `Touchback. You start at your own 25.<br><span style="color:#a9b3c4">Tip: zone defenders read your eyes, so look them off before you throw.</span>`,
+    actions: [{ label: 'TAKE THE FIELD', key: 'Enter', run: () => { hideModal(); game.startPossession(25); toPlaycall(); } }],
   });
   state = 'modal';
 }
 
 function quitToMenu() {
   closePauseUI();
-  hud.hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
+  mpLeave();
+  hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   hud.show(false);
   menu.classList.remove('hidden');
   state = 'menu';
@@ -157,13 +174,39 @@ function toggleHelp(v) {
 }
 
 // ------------------------------------------------------------------ flow
+// Modals the host opens are mirrored to the guest (who can't act on them).
+function showModal(opts) {
+  hud.modal(opts);
+  if (mp.role === 'host') send({ t: 'modal', kicker: opts.kicker, title: opts.title, body: opts.body });
+}
+function hideModal() {
+  hud.hideModal();
+  if (mp.role === 'host') send({ t: 'modalClose' });
+}
+// Dress each team and turn the stadium so the offense always attacks the far end zone.
+function applyPossession() {
+  if (!game) return;
+  const off = game.off || 'home', def = off === 'home' ? 'away' : 'home';
+  sim.setColors(TEAMS[off], TEAMS[def]);
+  const r = off === 'home' ? 0 : Math.PI;
+  fieldGroup.rotation.y = r;
+  stadium.group.rotation.y = r;
+  sim.showQB = !localOffense();
+  mp.offSeen = off;
+  mp.specInit = false;
+}
+// sim.setup + tell the guest which play/spot so it can draw routes and tags.
+function simSetup(opts) {
+  sim.setup(opts);
+  if (mp.role === 'host' && game) send({ t: 'setup', play: opts.play.id, bx: opts.bx, losZ: opts.losZ, cov: sim.covInfo.key, g: gameSnap() });
+}
 function setupDisplayFormation() {
   const yard = game ? game.ballYard : 25;
-  sim.setup({ play: lastPlay, bx: game ? game.ballX : 0, losZ: 50 - yard, down: game?.down, toGo: game?.toGo, yardLine: yard });
+  simSetup({ play: lastPlay, bx: game ? game.ballX : 0, losZ: 50 - yard, down: game?.down, toGo: game?.toGo, yardLine: yard });
   markers.setLOS(50 - yard);
   markers.setFirstDown(game ? game.fdZ : 50 - yard - 10);
   markers.clearRoutes();
-  viewmodel.set(lastPlay.form !== 'under' ? 'ready' : 'hidden');
+  viewmodel.set(localOffense() && lastPlay.form !== 'under' ? 'ready' : 'hidden');
 }
 
 // audible = true when coming back from the line (keeps the running play clock)
@@ -178,6 +221,11 @@ function toPlaycall(audible = false) {
   yaw = 0; pitch = -0.06;
   if (game.mode === 'conversion' && pcCat === 3) pcCat = 1;
   if (!audible && game.down === 4 && game.mode !== 'conversion') { pcCat = 3; pcSub[3] = 0; }  // 4th down: open on special teams
+  if (remoteOffense()) {           // the guest is calling this play
+    hud.hidePlaycall();
+    send({ t: 'pc', audible, off: game.off, g: gameSnap() });
+    return;
+  }
   renderPlaycall();
   hud.prompt(null);
 }
@@ -206,26 +254,36 @@ function renderPlaycall() {
 
 function pickPlay(play) {
   if (state !== 'playcall' && state !== 'presnap') return;
+  if (mp.role === 'guest') {       // tell the host; it sets the play up for both of us
+    send({ t: 'pick', id: play.id });
+    hud.hidePlaycall();
+    yaw = 0; pitch = -0.06;
+    input.lock();
+    state = 'presnap';
+    return;
+  }
   lastPlay = play;
   hud.hidePlaycall();
   hud.fade(true);
   setTimeout(() => hud.fade(false), 160);
-  sim.setup({ play, bx: game.ballX, losZ: game.losZ, down: game.down, toGo: game.toGo, yardLine: game.ballYard });
+  simSetup({ play, bx: game.ballX, losZ: game.losZ, down: game.down, toGo: game.toGo, yardLine: game.ballYard });
   markers.setLOS(game.losZ);
   markers.setFirstDown(game.fdZ);
   markers.showRoutes(sim.routeOverlay());
   routeFade = 1;
+  state = 'presnap';
+  if (!localOffense()) { markers.showRoutes([]); return; }   // the guest's play: nothing local to set up
   viewmodel.set(play.form !== 'under' ? 'ready' : 'hidden');
   yaw = 0; pitch = -0.06;
   eyeH = play.form !== 'under' ? 1.93 : 1.7;
-  state = 'presnap';
   // picking a play is a click or key press, which browsers accept as permission to capture the mouse
   input.lock();
 }
 
 function doSnap() {
   if (state !== 'presnap') return;
-  input.lock();   // Space is a key press too, so this works if the earlier capture didn't
+  if (mp.role === 'guest') { send({ t: 'snap' }); input.lock(); return; }
+  if (localOffense()) input.lock();   // Space is a key press too, so this works if the earlier capture didn't
   sim.snap();
   state = 'live';
   charging = false;
@@ -239,14 +297,18 @@ function finishPlay() {
 }
 
 function showOutcome(out, delay = 2.6) {
+  outcomeVisuals(out, delay);
+  pending = out;
+  pendingT = delay;
+  state = 'result';
+}
+function outcomeVisuals(out, delay) {
+  if (mp.role === 'host') send({ t: 'out', out: { headline: out.headline, sub: out.sub, note: out.note, big: out.big, sound: out.sound }, delay });
   hud.banner(out.headline, out.sub || '', out.note || '', !!out.big, delay * 1000);
   if (out.sound) audio.play(out.sound);
   if (out.sound === 'td' || out.big) { exciteBoost = 1; }
   if (out.headline.includes('TOUCHDOWN') && out.sound === 'td') { boardMsg = 'TOUCHDOWN!'; boardMsgT = 6; }
   if (out.headline.includes('FIELD GOAL IS GOOD')) { boardMsg = 'IT\'S GOOD!'; boardMsgT = 4; }
-  pending = out;
-  pendingT = delay;
-  state = 'result';
 }
 
 function proceed(out) {
@@ -260,33 +322,49 @@ function proceed(out) {
   }
 }
 
+function kickXP() { hideModal(); mp.awaitingPAT = false; const r = game.extraPoint(); showOutcome(r, 2); }
+function goForTwo() { hideModal(); mp.awaitingPAT = false; game.startConversion(); toPlaycall(); }
 function patChoice() {
   state = 'modal';
   input.unlock();
-  hud.modal({
+  if (remoteOffense()) {           // the guest scored: they choose
+    mp.awaitingPAT = true;
+    hud.modal({ kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: scoreHTML() + `Waiting for ${TEAMS[game.off].name} to choose…`, actions: [] });
+    send({ t: 'pat', body: scoreHTML() });
+    return;
+  }
+  showModal({
     kicker: 'TOUCHDOWN', title: 'POINT AFTER',
     body: scoreHTML() + 'Kick the extra point (94%) or go for two from the 2-yard line?',
     actions: [
-      { label: 'KICK EXTRA POINT', key: '1', run: () => { hud.hideModal(); const r = game.extraPoint(); showOutcome(r, 2); } },
-      { label: 'GO FOR TWO', key: '2', run: () => { hud.hideModal(); game.startConversion(); toPlaycall(); } },
+      { label: 'KICK EXTRA POINT', key: '1', run: kickXP },
+      { label: 'GO FOR TWO', key: '2', run: goForTwo },
     ],
   });
 }
 
-function doPunt() { hud.hidePlaycall(); showOutcome(game.punt(), 2.4); }
-function doFG() { hud.hidePlaycall(); showOutcome(game.kickFieldGoal(), 2.4); }
+function doPunt() { hud.hidePlaycall(); if (mp.role === 'guest') return send({ t: 'kick', what: 'punt' }); showOutcome(game.punt(), 2.4); }
+function doFG() { hud.hidePlaycall(); if (mp.role === 'guest') return send({ t: 'kick', what: 'fg' }); showOutcome(game.kickFieldGoal(), 2.4); }
 
+// multiplayer: the other human QB takes over
+function mpSwitch(start, pre = '') {
+  game.switchPossession(start);
+  applyPossession();
+  outcomeVisuals({ headline: `${TEAMS[game.off].abbr} BALL`, sub: `${pre ? pre + ' · ' : ''}${TEAMS[game.off].name} take over at their ${Math.round(start)}` }, 2.2);
+  afterEvent(toPlaycall);
+}
 function runOppDrive(start, pre = '') {
+  if (isMP()) return mpSwitch(start, pre);
   state = 'modal';
   input.unlock();
   const r = game.simulateOpponentDrive(start);
   if (r.outcome === 'td') { boardMsg = `${TEAMS.away.abbr} TD`; boardMsgT = 4; audio.play('groan'); }
   if (r.outcome === 'turnover') { audio.play('roar'); exciteBoost = 1; }
-  hud.modal({
+  showModal({
     kicker: `${TEAMS.away.name.toUpperCase()} POSSESSION · STARTED AT THEIR ${start}`,
     title: r.headline,
     body: (pre ? `<div style="color:#a9b3c4">${pre}</div>` : '') + r.lines.map((l) => `<div>${l}</div>`).join('') + scoreHTML(),
-    actions: [{ label: 'TAKE THE FIELD', key: 'Enter', run: () => { hud.hideModal(); game.startPossession(r.ourStart); afterEvent(toPlaycall); } }],
+    actions: [{ label: 'TAKE THE FIELD', key: 'Enter', run: () => { hideModal(); game.startPossession(r.ourStart); afterEvent(toPlaycall); } }],
   });
 }
 
@@ -306,46 +384,45 @@ function afterEvent(next) {
   if (tr.type === 'final') return showFinal();
   if (tr.type === 'half') {
     audio.play('cheer');
-    hud.modal({
+    showModal({
       kicker: 'HALFTIME', title: `${TEAMS.home.abbr} ${game.score.home} – ${TEAMS.away.abbr} ${game.score.away}`,
       body: statLine() + `<div style="margin-top:8px;color:#a9b3c4">${TEAMS.away.name} receive the second-half kickoff.</div>`,
-      actions: [{ label: 'START 2ND HALF', key: 'Enter', run: () => { hud.hideModal(); runOppDrive(25, 'Second-half kickoff, touchback'); } }],
+      actions: [{ label: 'START 2ND HALF', key: 'Enter', run: () => { hideModal(); if (isMP()) game.off = 'home'; runOppDrive(25, 'Second-half kickoff, touchback'); } }],
     });
     return;
   }
   if (tr.type === 'overtime') {
-    hud.modal({
+    showModal({
       kicker: 'TIED AFTER REGULATION', title: 'OVERTIME',
-      body: `Win the coin toss: you get the ball at your 25.`,
-      actions: [{ label: 'PLAY OVERTIME', key: 'Enter', run: () => { hud.hideModal(); game.startPossession(25); toPlaycall(); } }],
+      body: isMP() ? `${TEAMS.home.name} win the toss and start at their 25.` : `Win the coin toss: you get the ball at your 25.`,
+      actions: [{ label: 'PLAY OVERTIME', key: 'Enter', run: () => { hideModal(); game.off = 'home'; applyPossession(); game.startPossession(25); toPlaycall(); } }],
     });
     return;
   }
-  hud.modal({
+  showModal({
     kicker: `END OF ${ordinal(q)} QUARTER`, title: `${TEAMS.home.abbr} ${game.score.home} – ${TEAMS.away.abbr} ${game.score.away}`,
     body: statLine(),
-    actions: [{ label: 'CONTINUE', key: 'Enter', run: () => { hud.hideModal(); next(); } }],
+    actions: [{ label: 'CONTINUE', key: 'Enter', run: () => { hideModal(); next(); } }],
   });
 }
 
 function statLine() {
-  const s = game.stats;
+  const s = myStats();
   const pct = s.att ? Math.round((s.comp / s.att) * 100) : 0;
   return `<div>Passing: <b>${s.comp}/${s.att}</b> (${pct}%), <b>${s.yds}</b> yds, ${s.td} TD, ${s.int} INT</div><div>Rushing: ${s.rushYds} yds · Sacked ${s.sacks}×</div>`;
 }
 
 function showFinal() {
   state = 'modal';
-  const w = game.score.home > game.score.away ? 'VICTORY' : game.score.home < game.score.away ? 'DEFEAT' : 'TIE GAME';
+  if (mp.role === 'host') send({ t: 'final' });
+  const mine = game.score[mp.myTeam], theirs = game.score[mp.myTeam === 'home' ? 'away' : 'home'];
+  const w = mine > theirs ? 'VICTORY' : mine < theirs ? 'DEFEAT' : 'TIE GAME';
   audio.play(w === 'VICTORY' ? 'td' : 'groan');
-  hud.modal({
-    kicker: 'FINAL', title: w,
-    body: scoreHTML() + statLine(),
-    actions: [
-      { label: 'PLAY AGAIN', key: 'Enter', run: () => { hud.hideModal(); startGame(); } },
-      { label: 'MAIN MENU', run: () => { hud.hideModal(); quitToMenu(); } },
-    ],
-  });
+  const actions = mp.role === 'guest'
+    ? [{ label: 'MAIN MENU', run: () => { hud.hideModal(); quitToMenu(); } }]
+    : [{ label: 'PLAY AGAIN', key: 'Enter', run: () => { hud.hideModal(); startGame(); } },
+       { label: 'MAIN MENU', run: () => { hud.hideModal(); quitToMenu(); } }];
+  hud.modal({ kicker: 'FINAL', title: w, body: scoreHTML() + statLine() + (mp.role === 'guest' ? '<div style="margin-top:8px">The host can start a rematch.</div>' : ''), actions });
 }
 
 function delayOfGame() {
@@ -354,7 +431,7 @@ function delayOfGame() {
   game.toGo = game.firstDownYard - game.ballYard;
   game.playClock = 40;
   game.clockRunning = false;
-  hud.banner('DELAY OF GAME', `${Math.round(back)}-yard penalty, replay ${ordinal(game.down)} down`, '', false, 2200);
+  outcomeVisuals({ headline: 'DELAY OF GAME', sub: `${Math.round(back)}-yard penalty, replay ${ordinal(game.down)} down` }, 2.2);
   audio.whistle();
   toPlaycall();
 }
@@ -367,20 +444,20 @@ input.on('key', (code) => {
     return;
   }
   if ((code === 'Escape' || code === 'KeyP') && state !== 'menu') {
-    if (state === 'paused') { if (performance.now() - pausedAt > 200) resume(); }
+    if (state === 'paused' || mp.menuOpen) { if (performance.now() - pausedAt > 200) resume(); }
     else pause();
     return;
   }
-  if (state === 'paused') return;
+  if (state === 'paused' || mp.menuOpen) return;
   if (code === 'KeyH' && state !== 'menu') { if (state === 'live') pause(); toggleHelp(true); return; }
   if (code === 'KeyT') { showTags = !showTags; hud.toast(showTags ? 'Receiver tags on' : 'Receiver tags off'); return; }
   if (state === 'modal' && hud.modalActions) {
     const a = hud.modalActions.find((x) => (x.key === 'Enter' && code === 'Enter') || (x.key && code === `Digit${x.key}`));
     if (a) a.run();
-    else if (code === 'Enter' || code === 'Space') hud.modalActions[0].run();
+    else if ((code === 'Enter' || code === 'Space') && hud.modalActions.length) hud.modalActions[0].run();
     return;
   }
-  if (state === 'playcall') {
+  if (state === 'playcall' && localOffense()) {
     const nCats = PLAY_CATEGORIES.length;
     if (code === 'KeyQ' || code === 'KeyE') {
       do { pcCat = (pcCat + (code === 'KeyE' ? 1 : -1) + nCats) % nCats; }
@@ -403,9 +480,9 @@ input.on('key', (code) => {
     }
     return;
   }
-  if (state === 'presnap') {
+  if (state === 'presnap' && localOffense()) {
     if (code === 'Space') doSnap();
-    if (code === 'Tab') toPlaycall(true);
+    if (code === 'Tab') { if (mp.role === 'guest') send({ t: 'audible' }); else toPlaycall(true); }
     if (code === 'KeyR') { showRoutes = !showRoutes; }
     return;
   }
@@ -413,13 +490,14 @@ input.on('key', (code) => {
 
 input.on('down', (button) => {
   audio.init();
-  if (state === 'menu' || state === 'modal' || state === 'playcall' || state === 'paused') return;
+  if (state === 'menu' || state === 'modal' || state === 'playcall' || state === 'paused' || mp.menuOpen) return;
+  if (!localOffense()) return;
   if (!input.locked) { input.lock(); return; }
   if (state !== 'live') return;
-  if (button === 0 && sim.canThrow()) { charging = true; charge = 0; }
-  if (button === 2) {
-    if (charging) { charging = false; sim.pumpFake(); }
-    else if (sim.canThrow()) sim.pumpFake();
+  if (button === 0 && canThrowLocal()) { charging = true; charge = 0; }
+  if (button === 2 && (charging || canThrowLocal())) {
+    charging = false;
+    if (mp.role === 'guest') { send({ t: 'pump' }); viewmodel.set('pump'); } else sim.pumpFake();
   }
 });
 
@@ -430,26 +508,29 @@ input.on('up', (button) => {
   }
 });
 
-input.on('lock', (locked) => {
-  // Esc while the mouse is captured releases it: treat that as "pause"
-  if (!locked && (state === 'live' || state === 'presnap') && document.getElementById('help').classList.contains('hidden')) pause();
+input.on('lock', (locked, byGame) => {
+  // Esc while the mouse is captured releases it: treat that as "pause" (but not when the game released it)
+  if (!locked && !byGame && localOffense() && (state === 'live' || state === 'presnap') && document.getElementById('help').classList.contains('hidden')) pause();
 });
 
 let pausedAt = 0;
 function pause() {
-  if (state === 'paused' || state === 'menu') return;
-  prevState = state;
-  state = 'paused';
+  if (state === 'paused' || state === 'menu' || mp.menuOpen) return;
   pausedAt = performance.now();
+  if (isMP()) mp.menuOpen = true;            // online: the game can't stop for one player
+  else { prevState = state; state = 'paused'; }
   charging = false;
   input.unlock();
   syncPauseUI();
   const g = game;
+  const ms = g && myStats();
   document.getElementById('pauseScore').innerHTML = g
     ? `<b>${TEAMS.home.abbr} ${g.score.home} – ${g.score.away} ${TEAMS.away.abbr}</b>` +
       `${g.quarterText()} qtr ${g.clockText()} · ${g.downText()} at ${g.spotText()}<br>` +
-      `You: ${g.stats.comp}/${g.stats.att}, ${g.stats.yds} yds, ${g.stats.td} TD, ${g.stats.int} INT`
+      `You: ${ms.comp}/${ms.att}, ${ms.yds} yds, ${ms.td} TD, ${ms.int} INT` +
+      (isMP() ? '<br><span style="color:var(--gold)">Online game: play continues while this menu is open.</span>' : '')
     : '';
+  document.getElementById('btnRestart').classList.toggle('hidden', isMP());
   const rb = document.getElementById('btnRestart');
   rb.classList.remove('confirm'); rb.innerHTML = '<span>Restart game</span>';
   document.getElementById('pause').classList.remove('hidden');
@@ -461,6 +542,7 @@ function closePauseUI() {
   document.getElementById('help').classList.add('hidden');
 }
 function resume() {
+  if (mp.menuOpen) { mp.menuOpen = false; closePauseUI(); if (localOffense() && (state === 'live' || state === 'presnap')) input.lock(); return; }
   if (state !== 'paused') return;
   closePauseUI();
   state = prevState;
@@ -486,7 +568,13 @@ function previewLanding(power) {
 }
 
 function releaseThrow() {
-  if (!sim.canThrow()) return;
+  if (!canThrowLocal()) return;
+  if (mp.role === 'guest') {
+    const d = aimDir();
+    send({ t: 'throw', dir: [d.x, d.y, d.z], power: charge });
+    viewmodel.set('throwing');
+    return;
+  }
   const ok = sim.throwBall(releasePoint(), aimDir(), charge);
   if (ok) viewmodel.set('throwing');
 }
@@ -494,20 +582,22 @@ function releaseThrow() {
 // ------------------------------------------------------------------ sim events
 let lastPop = 0;
 function onSimEvent(e) {
+  if (mp.role === 'host') send({ t: 'ev', e: { type: e.type, who: e.who } });
+  const me = localOffense();
   switch (e.type) {
     case 'snap': audio.hut(sim.play.form !== 'under' ? 'Hut!' : 'Set, hut!'); break;
-    case 'received': viewmodel.set('holding'); break;
-    case 'handoff': viewmodel.set('hidden'); audio.thud(0.25, 300); break;
+    case 'received': if (me) viewmodel.set('holding'); break;
+    case 'handoff': if (me) viewmodel.set('hidden'); audio.thud(0.25, 300); break;
     case 'throw': audio.whoosh(); exciteBoost = Math.max(exciteBoost, 0.45); break;
-    case 'pump': viewmodel.set('pump'); hud.toast('Pump fake'); break;
+    case 'pump': if (me) { viewmodel.set('pump'); hud.toast('Pump fake'); } break;
     case 'catch': audio.catchSnd(); exciteBoost = Math.max(exciteBoost, 0.5); break;
     case 'drop': audio.thud(0.3, 260); hud.toast('Dropped!'); break;
     case 'breakup': audio.thud(0.5, 200); hud.toast('Broken up!'); break;
-    case 'int': audio.groan(); hud.toast('INTERCEPTED!', 1600); viewmodel.set('hidden'); break;
+    case 'int': audio.groan(); hud.toast('INTERCEPTED!', 1600); if (me) viewmodel.set('hidden'); break;
     case 'tackle':
     case 'sack':
       audio.hit();
-      if (e.who === 'QB') { hud.hit(); shake = 1; qbTackled = true; viewmodel.set('hidden'); }
+      if (e.who === 'QB' && me) { hud.hit(); shake = 1; qbTackled = true; viewmodel.set('hidden'); }
       else {
         const c = sim.by[e.who];
         const d = c ? Math.hypot(c.x - sim.qb.x, c.z - sim.qb.z) : 30;
@@ -520,13 +610,14 @@ function onSimEvent(e) {
       break;
     case 'brokenTackle': hud.toast('Broken tackle!'); exciteBoost = Math.max(exciteBoost, 0.6); break;
     case 'fumble': hud.toast('FUMBLE!', 1500); exciteBoost = 1; break;
-    case 'scramble': hud.toast('Scramble! Past the line: no more passing', 1600); break;
+    case 'scramble': if (me) hud.toast('Scramble! Past the line: no more passing', 1600); break;
     case 'whistle': audio.whistle(); break;
   }
 }
 
 // ------------------------------------------------------------------ update
 function qbControl(dt) {
+  if (mp.menuOpen) return { mx: 0, mz: 0, sprint: false, lookYaw: yaw, look: { x: sim.qb.x - Math.sin(yaw) * 16, z: sim.qb.z - Math.cos(yaw) * 16 } };
   let f = 0, r = 0;
   if (input.down('KeyW')) f += 1;
   if (input.down('KeyS')) f -= 1;
@@ -557,11 +648,12 @@ function updateLook(dt) {
 
 function update(dt) {
   time += dt;
+  if (mp.role === 'guest') { guestUpdate(dt); return; }
   if (state === 'paused') return;
   if (state !== 'menu') updateLook(dt);
   else { yaw = Math.sin(time * 0.12) * 0.45; pitch = -0.05 + Math.sin(time * 0.09) * 0.03; }
 
-  const ctrl = state === 'menu' ? null : qbControl(dt);
+  const ctrl = state === 'menu' ? null : remoteOffense() ? remoteCtrl() : qbControl(dt);
   switch (state) {
     case 'playcall':
     case 'presnap': {
@@ -593,7 +685,13 @@ function update(dt) {
       break;
   }
   sim.animate(dt);
+  if (mp.role === 'host') hostSend(dt);
+  renderFrame(dt);
+}
 
+// Camera, markers, crowd and HUD: shared by single player, host and guest.
+function renderFrame(dt) {
+  const spectating = !!game && !localOffense();
   // ---- camera ----
   const qb = sim.qb;
   const under = sim.play && sim.play.form === 'under' && sim.phase === 'pre';
@@ -612,8 +710,13 @@ function update(dt) {
   }
   shake = Math.max(0, shake - dt * 2.2);
   const sh = shake * shake * 0.06;
-  camera.position.set(qb.x + (Math.random() - 0.5) * sh, y + (Math.random() - 0.5) * sh, qb.z);
-  camera.rotation.set(pitch + pAdd + (Math.random() - 0.5) * sh * 0.5, yaw, roll);
+  if (spectating) {
+    spectatorCam(dt);
+    viewmodel.set('hidden');
+  } else {
+    camera.position.set(qb.x + (Math.random() - 0.5) * sh, y + (Math.random() - 0.5) * sh, qb.z);
+    camera.rotation.set(pitch + pAdd + (Math.random() - 0.5) * sh * 0.5, yaw, roll);
+  }
   viewmodel.update(dt, bob * 0.6);
 
   // ---- markers ----
@@ -644,13 +747,17 @@ function update(dt) {
 
   // ---- HUD ----
   if (game) {
-    hud.scorebug(game);
+    hud.scorebug(game, mp.myTeam);
     const w = window.innerWidth, h = window.innerHeight;
-    const tagsOn = showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (sim.carrier === qb || sim.ball.state === 'snap') && !sim.qbRunner));
+    const qbHasIt = mp.role === 'guest' ? sim.netCarrierQB : sim.carrier === qb;
+    const tagsOn = !spectating && showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (qbHasIt || sim.ball.state === 'snap') && !sim.qbRunner));
     hud.tags(sim, camera, tagsOn, w, h, charging);
-    hud.meter(charging, charge, sim.canThrow() || state !== 'live', aimYds);
-    hud.crosshair(state === 'live' || state === 'presnap');
-    if (state === 'presnap') {
+    hud.meter(charging, charge, canThrowLocal() || state !== 'live', aimYds);
+    hud.crosshair(!spectating && (state === 'live' || state === 'presnap'));
+    if (spectating) {
+      hud.prompt(state === 'playcall' || state === 'presnap' || state === 'live'
+        ? `${TEAMS[game.off].name} have the ball${state === 'playcall' ? ' · calling a play…' : ''}` : null);
+    } else if (state === 'presnap') {
       hud.prompt(input.locked
         ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible · <kbd>R</kbd> routes${game.down === 3 || game.down === 4 ? ` · ${game.downText()}` : ''}`
         : `<kbd>SPACE</kbd> to snap and take control of your eyes · <kbd>TAB</kbd> audible`);
@@ -659,6 +766,226 @@ function update(dt) {
     } else hud.prompt(null);
   }
 }
+
+// ------------------------------------------------------------------ multiplayer
+// Broadcast-style camera above and behind the offense, for watching the other QB's drive.
+const specPos = new THREE.Vector3(), specLook = new THREE.Vector3();
+function spectatorCam(dt) {
+  const q = sim.qb, b = sim.ballMesh.position;
+  const followBall = (state === 'live' || state === 'result') && sim.ballMesh.visible;
+  const fx = followBall ? b.x : q.x, fz = followBall ? b.z : q.z;
+  const tp = new THREE.Vector3(fx * 0.6, 7.5, fz + 12), tl = new THREE.Vector3(fx * 0.85, 0.6, fz - 9);
+  if (!mp.specInit) { specPos.copy(tp); specLook.copy(tl); mp.specInit = true; }
+  const k = 1 - Math.exp(-dt * 3);
+  specPos.lerp(tp, k);
+  specLook.lerp(tl, k);
+  camera.position.copy(specPos);
+  camera.lookAt(specLook);
+}
+
+// host: the guest's QB controls
+function remoteCtrl() {
+  const r = mp.remoteIn, q = sim.qb;
+  return { mx: r.mx || 0, mz: r.mz || 0, sprint: !!r.sprint, lookYaw: r.yaw || 0, look: { x: q.x - Math.sin(r.yaw || 0) * 16, z: q.z - Math.cos(r.yaw || 0) * 16 } };
+}
+function gameSnap() {
+  const d = game.fieldGoalDistance();
+  return {
+    score: game.score, statsBy: game.statsBy, off: game.off, mode: game.mode, down: game.down, playClock: game.playClock,
+    quarter: game.quarter, losZ: game.losZ, fdZ: game.fdZ, ballX: game.ballX, over: game.over,
+    s: { qt: game.quarterText(), ct: game.clockText(), dt: game.downText(), sp: game.spotText(), fgd: d, fgc: game.fgChance(d), cfg: game.canKickFG() },
+  };
+}
+// host: ~30 snapshots a second
+function hostSend(dt) {
+  if (!game) return;
+  mp.sendT += dt;
+  if (mp.sendT < 1 / 30) return;
+  mp.sendT = 0;
+  send({ t: 's', st: state, n: sim.netState(), g: gameSnap() });
+}
+function hostMsg(m) {
+  if (!game) return;
+  const remote = remoteOffense();
+  switch (m.t) {
+    case 'in': mp.remoteIn = m; break;
+    case 'pick': if (remote && (state === 'playcall' || state === 'presnap')) { const p = PLAYS.find((x) => x.id === m.id); if (p) pickPlay(p); } break;
+    case 'kick': if (remote && state === 'playcall') (m.what === 'punt' ? doPunt : doFG)(); break;
+    case 'snap': if (remote) doSnap(); break;
+    case 'audible': if (remote && state === 'presnap') toPlaycall(true); break;
+    case 'throw':
+      if (remote && sim.canThrow()) {
+        const d = new THREE.Vector3(m.dir[0], m.dir[1], m.dir[2]).normalize();
+        const from = new THREE.Vector3(sim.qb.x, 1.93, sim.qb.z).addScaledVector(d, 0.5);
+        sim.throwBall(from, d, clamp(m.power, 0, 1));
+      }
+      break;
+    case 'pump': if (remote) sim.pumpFake(); break;
+    case 'patChoice': if (mp.awaitingPAT) (m.v === 'two' ? goForTwo : kickXP)(); break;
+  }
+}
+
+// guest: a stand-in for Game, filled from the host's snapshots
+function makeGuestGame() {
+  const mk = () => ({ att: 0, comp: 0, yds: 0, td: 0, int: 0, sacks: 0, rushYds: 0 });
+  return {
+    score: { home: 0, away: 0 }, statsBy: { home: mk(), away: mk() }, off: 'home', mode: 'normal', down: 1, playClock: 40,
+    quarter: 1, losZ: 25, fdZ: 15, ballX: 0, over: false, s: { qt: '1st', ct: '', dt: '', sp: '', fgd: 0, fgc: 0, cfg: false },
+    get def() { return this.off === 'home' ? 'away' : 'home'; },
+    get stats() { return this.statsBy[this.off]; },
+    quarterText() { return this.s.qt; }, clockText() { return this.s.ct; }, downText() { return this.s.dt; }, spotText() { return this.s.sp; },
+    fieldGoalDistance() { return this.s.fgd; }, fgChance() { return this.s.fgc; }, canKickFG() { return this.s.cfg; },
+  };
+}
+function guestMsg(m) {
+  // messages that change possession carry the game state, so act on it before the next snapshot
+  if (m.g && game) { Object.assign(game, m.g); if (game.off !== mp.offSeen) applyPossession(); }
+  switch (m.t) {
+    case 'start':
+      settings.quarterMinutes = m.quarterMinutes;
+      game = makeGuestGame();
+      pcCat = 1; pcSub = [0, 0, 0, 0];
+      menu.classList.add('hidden');
+      document.getElementById('mpPanel').classList.add('hidden');
+      hud.hideModal(); hud.hidePlaycall(); hud.hideBanner();
+      hud.show(true);
+      state = 'modal';
+      applyPossession();
+      break;
+    case 's':
+      if (!game) return;
+      Object.assign(game, m.g);
+      sim.applyNet(m.n);
+      if (game.off !== mp.offSeen) applyPossession();
+      if (!(state === 'presnap' && m.st === 'playcall')) state = m.st;   // keep our just-picked play until the host catches up
+      if (state !== 'live') charging = false;
+      break;
+    case 'setup': {
+      const play = PLAYS.find((p) => p.id === m.play);
+      if (!play || !game) return;
+      sim.setup({ play, bx: m.bx, losZ: m.losZ, coverage: m.cov });
+      lastPlay = play;
+      markers.setLOS(m.losZ);
+      markers.setFirstDown(game.fdZ);
+      if (localOffense()) {
+        markers.showRoutes(sim.routeOverlay());
+        routeFade = 1;
+        viewmodel.set(play.form !== 'under' ? 'ready' : 'hidden');
+        eyeH = play.form !== 'under' ? 1.93 : 1.7;
+        qbTackled = false; fallT = 0;
+      } else markers.clearRoutes();
+      break;
+    }
+    case 'pc':
+      if (!game || !localOffense()) return;
+      state = 'playcall';
+      input.unlock();
+      qbTackled = false; fallT = 0; yaw = 0; pitch = -0.06;
+      if (game.mode === 'conversion' && pcCat === 3) pcCat = 1;
+      if (!m.audible && game.down === 4 && game.mode !== 'conversion') { pcCat = 3; pcSub[3] = 0; }
+      renderPlaycall();
+      break;
+    case 'out': outcomeVisuals(m.out, m.delay); break;
+    case 'ev': onSimEvent(m.e); break;
+    case 'modal':
+      hud.modal({ kicker: m.kicker, title: m.title, body: (m.body || '') + '<div style="margin-top:10px;color:var(--text-3)">The host continues.</div>', actions: [] });
+      break;
+    case 'modalClose': hud.hideModal(); break;
+    case 'pat':
+      input.unlock();
+      hud.modal({
+        kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: (m.body || '') + 'Kick the extra point (94%) or go for two from the 2-yard line?',
+        actions: [
+          { label: 'KICK EXTRA POINT', key: '1', run: () => { hud.hideModal(); send({ t: 'patChoice', v: 'kick' }); } },
+          { label: 'GO FOR TWO', key: '2', run: () => { hud.hideModal(); send({ t: 'patChoice', v: 'two' }); } },
+        ],
+      });
+      break;
+    case 'final': showFinal(); break;
+  }
+}
+function guestUpdate(dt) {
+  if (state !== 'menu' && !mp.menuOpen) updateLook(dt);
+  if (state === 'live' && charging) {
+    charge = Math.min(1, charge + dt / 1.2);
+    if (!sim.netCanThrow) charging = false;
+  }
+  viewmodel.charge = charging ? charge : 0;
+  if (game && localOffense()) {   // our controls go to the host ~30x a second
+    mp.sendT += dt;
+    if (mp.sendT > 1 / 30) {
+      mp.sendT = 0;
+      const c = qbControl(dt);
+      send({ t: 'in', mx: +c.mx.toFixed(3), mz: +c.mz.toFixed(3), sprint: c.sprint, yaw: +yaw.toFixed(4) });
+    }
+  }
+  sim.animateNet(dt);
+  renderFrame(dt);
+}
+
+let mpRoom = null;
+function mpLeave() {
+  if (mp.link) mp.link.close();
+  if (mpRoom) mpRoom.cancel();
+  mp.link = null; mpRoom = null;
+  const was = mp.role;
+  mp.role = 'solo'; mp.myTeam = 'home'; mp.menuOpen = false; mp.awaitingPAT = false;
+  if (was !== 'solo') {
+    viewmodel.setTeam(TEAMS.home);
+    sim.setColors(TEAMS.home, TEAMS.away);
+    fieldGroup.rotation.y = stadium.group.rotation.y = 0;
+    sim.showQB = false;
+    mp.offSeen = 'home';
+  }
+}
+function mpLost() {
+  if (!isMP()) return;
+  mpLeave();
+  if (!game) { setMpStatus('mpHostStatus', 'Connection closed.'); setMpStatus('mpJoinStatus', 'Connection closed.'); return; }
+  state = 'modal';
+  input.unlock();
+  hud.modal({ kicker: 'ONLINE GAME', title: 'CONNECTION LOST', body: 'Your friend left or the connection dropped.', actions: [{ label: 'MAIN MENU', key: 'Enter', run: () => { hud.hideModal(); quitToMenu(); } }] });
+}
+function setMpStatus(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+
+document.getElementById('btnFriend').addEventListener('click', () => document.getElementById('mpPanel').classList.toggle('hidden'));
+document.getElementById('btnHost').addEventListener('click', async () => {
+  audio.init();
+  if (mpRoom || isMP()) return;
+  setMpStatus('mpHostStatus', 'Creating a room…');
+  try {
+    mpRoom = await hostRoom();
+    document.getElementById('mpCode').textContent = mpRoom.code;
+    setMpStatus('mpHostStatus', 'Send this code to your friend. Waiting for them to join…');
+    const link = await mpRoom.waitForGuest();
+    mp.role = 'host'; mp.link = link; mp.myTeam = 'home';
+    link.onMessage(hostMsg);
+    link.onClose(mpLost);
+    setMpStatus('mpHostStatus', 'Connected!');
+    startGame();
+  } catch (e) {
+    mpRoom = null;
+    setMpStatus('mpHostStatus', e.message);
+  }
+});
+document.getElementById('btnJoin').addEventListener('click', async () => {
+  audio.init();
+  if (isMP()) return;
+  const code = document.getElementById('mpCodeIn').value.trim().toUpperCase();
+  if (code.length !== 4) { setMpStatus('mpJoinStatus', 'Enter the 4-character code from your friend.'); return; }
+  setMpStatus('mpJoinStatus', 'Connecting…');
+  try {
+    const link = await joinRoom(code);
+    mp.role = 'guest'; mp.link = link; mp.myTeam = 'away';
+    viewmodel.setTeam(TEAMS.away);
+    link.onMessage(guestMsg);
+    link.onClose(mpLost);
+    setMpStatus('mpJoinStatus', `Connected! You're the ${TEAMS.away.name}. Waiting for the host to kick off…`);
+  } catch (e) {
+    setMpStatus('mpJoinStatus', e.message);
+  }
+});
+document.getElementById('mpCodeIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') document.getElementById('btnJoin').click(); });
 
 // ------------------------------------------------------------------ loop
 function onResize() {
@@ -703,7 +1030,7 @@ window.__qb = {
     pitch = disc < 0 ? Math.PI / 4 : Math.atan((v * v - Math.sqrt(disc)) / (g * d));
     return sim.throwBall(releasePoint(), aimDir(), p);
   },
-  pause, resume, hud,
+  pause, resume, hud, mp, hostMsg, guestMsg,
   preview: (p) => previewLanding(p),
   modal: () => hud.modalActions && hud.modalActions[0].run(),
   setTime: (s) => { if (game) game.clock = s; },

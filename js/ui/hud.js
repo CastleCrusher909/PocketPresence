@@ -24,11 +24,13 @@ export class HUD {
 
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
 
-  scorebug(game) {
+  // team: whose QB stats to show on the player card (the local player's team)
+  scorebug(game, team = 'home') {
     const sb = this.el.scorebug;
     sb.querySelector('.home .sb-score').textContent = game.score.home;
     sb.querySelector('.away .sb-score').textContent = game.score.away;
-    sb.querySelector('.home').classList.add('poss');
+    sb.querySelector('.home').classList.toggle('poss', (game.off || 'home') === 'home');
+    sb.querySelector('.away').classList.toggle('poss', game.off === 'away');
     sb.querySelector('.sb-qtr').textContent = game.quarter > 4 ? 'OT' : `${game.quarterText()} QTR`;
     sb.querySelector('.sb-clock').textContent = game.clockText();
     sb.querySelector('.sb-down').textContent = game.downText();
@@ -36,7 +38,7 @@ export class HUD {
     const pc = sb.querySelector('.sb-pc');
     pc.textContent = `:${String(Math.max(0, Math.ceil(game.playClock))).padStart(2, '0')}`;
     pc.classList.toggle('low', game.playClock <= 5);
-    const s = game.stats;
+    const s = game.statsBy ? game.statsBy[team] : game.stats;
     this.el.pcStats.textContent = `${s.comp}/${s.att}, ${s.yds} YDS, ${s.td} TD, ${s.int} INT`;
   }
 

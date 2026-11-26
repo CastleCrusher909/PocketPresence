@@ -346,3 +346,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
 body.paused #playcall, body.paused #tags, body.paused #crosshair, body.paused #prompt { visibility: hidden; }
+
+/* ---------- multiplayer menu ---------- */
+.menu-buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+#btnFriend { height: 54px; padding: 0 30px; font-size: 22px; }
+.mp-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 0; width: min(620px, 94vw); margin: 18px auto 0; background: var(--bg-0); border-radius: var(--r); text-align: left; }
+.mp-col { padding: 18px 20px; }
+.mp-col + .mp-col { border-left: 1px solid var(--line); }
+.mp-code { margin: 12px 0 4px; font: 900 44px/1 var(--display); letter-spacing: .18em; color: var(--gold); font-variant-numeric: tabular-nums; }
+.mp-code:empty { display: none; }
+.mp-status { margin-top: 10px; font: 500 14px/1.4 var(--body); color: var(--text-2); }
+.mp-join { display: flex; gap: 8px; }
+#mpCodeIn { width: 130px; height: 44px; padding: 0 12px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text); font: 800 24px/1 var(--display); letter-spacing: .2em; text-transform: uppercase; }
+#mpCodeIn:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+@media (max-width: 560px) { .mp-panel { grid-template-columns: 1fr; } .mp-col + .mp-col { border-left: none; border-top: 1px solid var(--line); } }

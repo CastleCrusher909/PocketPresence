@@ -46,6 +46,7 @@ export class ViewModel {
     const skin = new THREE.MeshStandardMaterial({ color: '#a36c49', roughness: 0.7 });
     const sleeve = new THREE.MeshStandardMaterial({ color: team.jersey, roughness: 0.75 });
     const glove = new THREE.MeshStandardMaterial({ color: team.gloves, roughness: 0.55 });
+    this.teamMats = { sleeve, glove };
     const band = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.8 });
     this.parts = {};
     for (const side of ['L', 'R']) {
@@ -68,6 +69,8 @@ export class ViewModel {
     // keep the arms from being clipped by the scene
     this.group.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; } });
   }
+
+  setTeam(team) { this.teamMats.sleeve.color.set(team.jersey); this.teamMats.glove.color.set(team.gloves); }
 
   set(state) { if (this.state !== state) { this.state = state; this.t = 0; } }
 

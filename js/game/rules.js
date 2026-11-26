@@ -1,7 +1,8 @@
 import { TEAMS, FIELD } from '../config.js';
 import { clamp, rand, randInt, gauss, weighted, zToYard, yardToZ, ordinal, fmtClock, fieldPosLabel } from '../util.js';
 
-// Game state. The user's team is always "home" and always on offense when a play is live.
+// Game state. `off` is the team with the ball. In single player it is always "home" (the user);
+// in multiplayer possessions alternate between the two human QBs.
 export class Game {
   constructor(settings) {
     this.settings = settings;
@@ -18,11 +19,19 @@ export class Game {
     this.firstDownYard = 35;
     this.drive = { plays: 0, yards: 0, start: 25 };
     this.log = [];
-    this.stats = { att: 0, comp: 0, yds: 0, td: 0, int: 0, sacks: 0, rushYds: 0 };
+    const mk = () => ({ att: 0, comp: 0, yds: 0, td: 0, int: 0, sacks: 0, rushYds: 0 });
+    this.statsBy = { home: mk(), away: mk() };
+    this.off = 'home';
     this.mode = 'normal';      // normal | conversion
     this.over = false;
     this.receivedOpening = true;
   }
+
+  get def() { return this.off === 'home' ? 'away' : 'home'; }
+  get stats() { return this.statsBy[this.off]; }   // the team currently on offense
+  scoreLine() { return `${TEAMS.home.abbr} ${this.score.home} – ${TEAMS.away.abbr} ${this.score.away}`; }
+  // multiplayer: the other team takes over at `yard` (from their own goal line)
+  switchPossession(yard) { this.off = this.def; this.startPossession(yard); this.clockRunning = false; }
 
   get losZ() { return yardToZ(this.ballYard); }
   get fdZ() { return this.firstDownYard >= 100 ? null : yardToZ(this.firstDownYard); }
@@ -33,7 +42,7 @@ export class Game {
     const dist = this.goalToGo ? 'GOAL' : (this.toGo < 1 ? 'INCHES' : String(Math.round(this.toGo)));
     return `${ordinal(this.down)} & ${dist}`;
   }
-  spotText() { return fieldPosLabel(this.ballYard, TEAMS.home.abbr, TEAMS.away.abbr); }
+  spotText() { return fieldPosLabel(this.ballYard, TEAMS[this.off].abbr, TEAMS[this.def].abbr); }
   quarterText() { return this.quarter > 4 ? 'OT' : ordinal(this.quarter); }
   clockText() { return fmtClock(this.clock); }
 
@@ -70,10 +79,10 @@ export class Game {
     if (this.mode === 'conversion') {
       this.mode = 'normal';
       if (res.kind === 'td') {
-        this.score.home += 2;
-        Object.assign(out, { headline: 'TWO-POINT TRY GOOD', sub: `${TEAMS.home.abbr} ${this.score.home} – ${TEAMS.away.abbr} ${this.score.away}`, big: true, sound: 'roar' });
+        this.score[this.off] += 2;
+        Object.assign(out, { headline: 'TWO-POINT TRY GOOD', sub: `${this.scoreLine()}`, big: true, sound: 'roar' });
       } else if (res.kind === 'defTD') {
-        this.score.away += 2;
+        this.score[this.def] += 2;
         Object.assign(out, { headline: 'DEFENSIVE 2 POINTS', sub: 'Returned all the way', sound: 'groan' });
       } else {
         Object.assign(out, { headline: 'TRY FAILED', sub: 'No good on the two-point conversion', sound: 'groan' });
@@ -85,7 +94,7 @@ export class Game {
     const spotYard = res.spotZ !== undefined ? zToYard(res.spotZ) : prevYard;
     switch (res.kind) {
       case 'td': {
-        this.score.home += 6;
+        this.score[this.off] += 6;
         const gain = Math.round(100 - prevYard);
         if (st.completion) { this.stats.yds += gain; this.stats.td++; }
         else this.stats.rushYds += gain;
@@ -93,14 +102,14 @@ export class Game {
         return out;
       }
       case 'defTD': {
-        this.score.away += 6;
-        if (Math.random() < 0.95) this.score.away += 1;
-        Object.assign(out, { headline: st.int ? 'PICK SIX' : 'DEFENSIVE TOUCHDOWN', sub: `${TEAMS.away.name} return it all the way`, sound: 'groan', next: 'receive' });
+        this.score[this.def] += 6;
+        if (Math.random() < 0.95) this.score[this.def] += 1;
+        Object.assign(out, { headline: st.int ? 'PICK SIX' : 'DEFENSIVE TOUCHDOWN', sub: `${TEAMS[this.def].name} return it all the way`, sound: 'groan', next: 'receive' });
         return out;
       }
       case 'safety': {
-        this.score.away += 2;
-        Object.assign(out, { headline: 'SAFETY', sub: `Tackled in the end zone. ${TEAMS.away.abbr} +2`, sound: 'groan', next: 'oppDrive', oppStart: randInt(35, 45) });
+        this.score[this.def] += 2;
+        Object.assign(out, { headline: 'SAFETY', sub: `Tackled in the end zone. ${TEAMS[this.def].abbr} +2`, sound: 'groan', next: 'oppDrive', oppStart: randInt(35, 45) });
         return out;
       }
       case 'intDown': {
@@ -112,7 +121,7 @@ export class Game {
         return out;
       }
       case 'fumbleLost': {
-        Object.assign(out, { headline: 'FUMBLE — TURNOVER', sub: `${TEAMS.away.abbr} recover`, sound: 'groan', next: 'oppDrive', oppStart: clamp(100 - spotYard, 1, 99) });
+        Object.assign(out, { headline: 'FUMBLE — TURNOVER', sub: `${TEAMS[this.def].abbr} recover`, sound: 'groan', next: 'oppDrive', oppStart: clamp(100 - spotYard, 1, 99) });
         return out;
       }
       case 'incomplete': {
@@ -180,8 +189,8 @@ export class Game {
     const good = Math.random() < this.fgChance(d);
     this.clock = Math.max(0, this.clock - 5 * this.timeScale());
     if (good) {
-      this.score.home += 3;
-      return { headline: `${d}-YARD FIELD GOAL IS GOOD`, sub: `${TEAMS.home.abbr} ${this.score.home} – ${TEAMS.away.abbr} ${this.score.away}`, sound: 'roar', next: 'kickoff' };
+      this.score[this.off] += 3;
+      return { headline: `${d}-YARD FIELD GOAL IS GOOD`, sub: `${this.scoreLine()}`, sound: 'roar', next: 'kickoff' };
     }
     const opp = clamp(100 - (this.ballYard - 7), 20, 99);
     return { headline: `${d}-YARD ATTEMPT NO GOOD`, sub: 'Wide right', sound: 'groan', next: 'oppDrive', oppStart: opp };
@@ -191,15 +200,15 @@ export class Game {
     const net = clamp(Math.round(41 + gauss() * 6), 25, 60);
     const land = this.ballYard + net;
     this.clock = Math.max(0, this.clock - 8 * this.timeScale());
-    if (land >= 100) return { headline: 'PUNT — TOUCHBACK', sub: `${TEAMS.away.abbr} ball at their 20`, next: 'oppDrive', oppStart: 20 };
+    if (land >= 100) return { headline: 'PUNT — TOUCHBACK', sub: `${TEAMS[this.def].abbr} ball at their 20`, next: 'oppDrive', oppStart: 20 };
     const opp = clamp(100 - land, 1, 99);
-    return { headline: `PUNT, ${net} YARDS NET`, sub: `${TEAMS.away.abbr} take over at their ${opp}`, next: 'oppDrive', oppStart: opp };
+    return { headline: `PUNT, ${net} YARDS NET`, sub: `${TEAMS[this.def].abbr} take over at their ${opp}`, next: 'oppDrive', oppStart: opp };
   }
 
   extraPoint() {
     const good = Math.random() < 0.94;
-    if (good) this.score.home += 1;
-    return { headline: good ? 'EXTRA POINT GOOD' : 'EXTRA POINT NO GOOD', sub: `${TEAMS.home.abbr} ${this.score.home} – ${TEAMS.away.abbr} ${this.score.away}`, sound: good ? 'cheer' : 'groan', next: 'kickoff' };
+    if (good) this.score[this.off] += 1;
+    return { headline: good ? 'EXTRA POINT GOOD' : 'EXTRA POINT NO GOOD', sub: `${this.scoreLine()}`, sound: good ? 'cheer' : 'groan', next: 'kickoff' };
   }
 
   startConversion() {

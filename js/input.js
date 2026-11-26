@@ -31,7 +31,10 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
-      this.handlers.lock.forEach((f) => f(this.locked));
+      // byGame: the game released the mouse itself (not the player pressing Esc)
+      const byGame = !this.locked && this.selfUnlock;
+      this.selfUnlock = false;
+      this.handlers.lock.forEach((f) => f(this.locked, byGame));
     });
   }
   on(type, fn) { this.handlers[type].push(fn); }
@@ -42,7 +45,7 @@ export class Input {
       if (p && p.catch) p.catch(() => { try { const q = this.canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch (e) { /* ignore */ } });
     } catch (e) { /* ignore */ }
   }
-  unlock() { if (this.locked) document.exitPointerLock(); }
+  unlock() { if (this.locked) { this.selfUnlock = true; document.exitPointerLock(); } }
   consumeMouse() { const d = [this.dx, this.dy]; this.dx = 0; this.dy = 0; return d; }
   down(code) { return this.keys.has(code); }
 }

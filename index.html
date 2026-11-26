@@ -96,7 +96,26 @@
           <input id="optSens" type="range" min="0.3" max="2.5" step="0.1" value="1">
         </label>
       </div>
-      <button id="btnStart" class="btn primary">KICK OFF</button>
+      <div class="menu-buttons">
+        <button id="btnStart" class="btn primary">KICK OFF</button>
+        <button id="btnFriend" class="btn">PLAY A FRIEND</button>
+      </div>
+      <div id="mpPanel" class="mp-panel hidden">
+        <div class="mp-col">
+          <div class="eyebrow">Host</div>
+          <button id="btnHost" class="btn">CREATE GAME</button>
+          <div id="mpCode" class="mp-code" aria-live="polite"></div>
+          <div id="mpHostStatus" class="mp-status">You play the Harbor Hawks. Uses the quarter length and difficulty above.</div>
+        </div>
+        <div class="mp-col">
+          <div class="eyebrow">Join</div>
+          <div class="mp-join">
+            <input id="mpCodeIn" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
+            <button id="btnJoin" class="btn primary">JOIN</button>
+          </div>
+          <div id="mpJoinStatus" class="mp-status">You play the Prairie Blaze.</div>
+        </div>
+      </div>
       <div class="menu-help" id="menuHelp"></div>
     </div>
   </div>

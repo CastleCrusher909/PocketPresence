@@ -13,7 +13,18 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Zone defenders read the QB's eyes** (look direction) and bite on pump fakes and play action. This is the main reason first person matters for gameplay.
 - Runs: the QB hands off automatically and you watch from your eyes. QB Sneak / QB Draw you carry yourself.
 
-## UI design system (merged to main 2026-11-26)
+## Multiplayer (QB vs QB, multiplayer branch, 2026-11-26)
+
+- **Mode (James's pick):** each player is the QB of their own team. Host = Harbor Hawks, guest = Prairie Blaze. Possessions alternate for real (no simulated opponent drive); when it's not your drive you watch from a broadcast camera above/behind the offense (`spectatorCam`).
+- **Connection (James's pick):** room codes over WebRTC via PeerJS's free public broker (`js/net.js`, loaded only when you host/join). A dedicated server is planned for later. Can fail on strict school/work networks (no TURN relay yet).
+- **Host-authoritative:** the host's browser runs `PlaySim` + `Game`. The guest sends inputs (`in` = move/sprint/yaw ~30 Hz, `pick`, `snap`, `audible`, `throw` {dir, power}, `pump`, `kick`, `patChoice`). The host sends `s` snapshots ~30 Hz (`sim.netState()` + `gameSnap()`), plus `setup`, `pc` (your turn to call a play), `out` (result banners), `ev` (sim events for sounds), `modal`/`modalClose`, `pat`, `final`.
+- Guest uses a stand-in game object (`makeGuestGame`) filled from snapshots so the HUD/play-call code is shared; `sim.applyNet` + `sim.animateNet` draw the players.
+- Possession visuals (`applyPossession`): offense/defense re-dressed with `sim.setColors`, and the field + stadium rotate 180° so the offense always attacks the far end zone in sim coordinates. The QB now has a model; `sim.showQB` hides it when you're him.
+- Rules: `Game.off` / `def`, `switchPossession(yard)`, points and stats credited to whichever team has the ball (`statsBy.home/away`). Single player still always has `off = 'home'`.
+- In multiplayer, Esc opens the menu but play keeps going (`mp.menuOpen`); Restart is hidden; quitting or a dropped connection shows "Connection lost".
+- Halftime: the Blaze receive. Overtime: the Hawks start.
+
+ (merged to main 2026-11-26)
 
 Tokens live at the top of `css/style.css`. Rules:
 - **Gold (`--gold`) only means selected / important.** Team navy/red only appear on team elements (score bug, badges, team-colored banner edges).
@@ -36,6 +47,8 @@ Tokens live at the top of `css/style.css`. Rules:
 - Serve with `python3 serve.py` (no-cache headers). Plain `python -m http.server` let the browser keep stale ES modules.
 - Per-play flags must be reset in `PlaySim.setup()`. Forgetting `rushing` once caused blitzes on nearly every snap.
 - Blocker/rusher pair placement: the blocker must sit on the QB side of the pair.
+- Pausing on mouse release: only pause when the player pressed Esc, not when the game released the mouse itself (`Input` passes `byGame`). Before this fix, a successful capture + a game-initiated release opened the menu by itself and blocked input.
+- Multiplayer messages that change possession carry `g` (game state); otherwise a `pc` could arrive before the guest knows it has the ball.
 - `collide()` sanitises NaN positions. One bad number used to spread to all 22 players through collisions.
 
 ## Testing
@@ -44,7 +57,7 @@ Tokens live at the top of `css/style.css`. Rules:
 
 ## To-do (James's list, 2026-11-26)
 
-- **Big:** play vs friends (multiplayer); replays after big plays.
+- **Big:** ~~play vs friends~~ (first version on the `multiplayer` branch; next: dedicated server for reliability); replays after big plays.
 - **Eventually:** other positions (play as any position in first person); find a website to host it.
 
 ## Not done yet / ideas
@@ -62,3 +75,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: UI polish (design tokens, broadcast score bug, playbook cards, two-column pause screen, big-play banner vs lower-third). Landing marker iterated with James to: flat ring + deep-throw beam + ▼ chevron that hides near the crosshair.
 - 2026-11-26: Shorter games: quarter options are now 1/2/3/5/8 min, default 2 (was 5; 15 removed). Opponent drive time already scales with quarter length.
 - 2026-11-26: No separate click to look around: the mouse is captured when you pick a play (click or number key) or snap (Space). Browsers only allow capture right after a click/key press, so it has to ride on those. The cursor is released on the play-call screen so cards stay clickable.
+- 2026-11-26: Multiplayer (QB vs QB) on the `multiplayer` branch: room codes via PeerJS, host-authoritative sim, real alternating possessions, broadcast spectator camera, uniform swap + field flip. Tested host+guest in two browser tabs (connect, play call, snap, throw, punt/possession change, disconnect). Not yet tested between two computers.

@@ -10,6 +10,10 @@ python3 serve.py
 
 Then open http://localhost:8137 (needs internet the first time for Three.js from the jsDelivr CDN and the Google font).
 
+## Play a friend
+
+Click **PLAY A FRIEND** on the menu. One player clicks **CREATE GAME** and shares the 4-letter code; the other types it into **JOIN**. Both need internet (the connection is peer-to-peer, set up through PeerJS's free service). The host plays the Harbor Hawks and the guest the Prairie Blaze; when it's not your drive you watch from a broadcast camera.
+
 ## Controls
 
 | Action | Control |

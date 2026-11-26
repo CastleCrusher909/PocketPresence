@@ -10,6 +10,7 @@ import {
 const HW = FIELD.halfWidth;
 const G = PHYS.g;
 const ELIGIBLE = ['X', 'Z', 'H', 'Y', 'RB'];
+const POSES = ['idle', 'stance3', 'stance2', 'run', 'block', 'reach', 'carry', 'down', 'celebrate'];
 
 // Throw power (0..1) -> release speed in yd/s, and the power needed to reach a spot.
 export const throwSpeed = (power) => lerp(11, 31, clamp(power, 0, 1));
@@ -37,7 +38,7 @@ function makePlayer(team, info, colors) {
     model: null,
     anim: { pose: 'idle', phase: Math.random() * 6, t: 0, fallDir: 1 },
   };
-  if (info.key !== 'QB') p.model = createPlayerModel(colors, info.num, info.role);
+  p.model = createPlayerModel(colors, info.num, info.role);   // the QB's model is hidden while you are him (first person)
   return p;
 }
 
@@ -70,6 +71,8 @@ export class PlaySim {
     for (const p of this.defense) this.by[p.key] = p;
     this.qb = this.by.QB;
     for (const p of this.all) if (p.model) scene.add(p.model);
+    this.showQB = false;          // true when watching someone else's drive (multiplayer spectator)
+    this.colorKey = TEAMS.home.abbr;
     this.ballMesh = createBallModel(1.15);
     scene.add(this.ballMesh);
     this.ball = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), state: 'pre', spin: 0 };
@@ -437,6 +440,7 @@ export class PlaySim {
       if (p.speed > 0.5 && !p.engaged && !p.faceLock) p.face = p.heading;
       animatePlayer(p, dt);
     }
+    this.qb.model.visible = this.showQB;
     // ball mesh
     const b = this.ball;
     if (b.state === 'held' && this.carrier && this.carrier !== this.qb) {
@@ -444,7 +448,8 @@ export class PlaySim {
       this.ballMesh.rotation.set(-0.4, this.carrier.model.rotation.y, 0);
       this.ballMesh.visible = true;
     } else if (b.state === 'held' && this.carrier === this.qb) {
-      this.ballMesh.visible = false;
+      this.ballMesh.visible = this.showQB;
+      if (this.showQB) handWorldPos(this.qb, this.ballMesh.position);
     } else if (b.state === 'snap') {
       this.ballMesh.visible = this.play.form !== 'under';
       this.ballMesh.position.copy(b.pos);
@@ -1191,6 +1196,71 @@ export class PlaySim {
     let m = Infinity;
     for (const d of this.defense) m = Math.min(m, dist(d.x, d.z, p.x, p.z));
     return m;
+  }
+
+  // ---------------------------------------------------------------- multiplayer
+  // Dress the offense and defense in the given teams' uniforms (possession changed).
+  setColors(offTeam, defTeam) {
+    if (this.colorKey === offTeam.abbr) return;
+    this.colorKey = offTeam.abbr;
+    for (const p of this.all) {
+      const old = p.model;
+      p.model = createPlayerModel(p.team === 'off' ? offTeam : defTeam, p.num, p.role);
+      p.model.position.copy(old.position);
+      p.model.rotation.y = old.rotation.y;
+      this.scene.remove(old);
+      this.scene.add(p.model);
+    }
+  }
+
+  // Compact snapshot of everything a remote viewer needs to draw this frame.
+  netState() {
+    const P = [];
+    for (const p of this.all) P.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.vx.toFixed(2), +p.vz.toFixed(2), +p.face.toFixed(3), POSES.indexOf(p.anim.pose), p.anim.fallDir);
+    const m = this.ballMesh;
+    const B = [+m.position.x.toFixed(2), +m.position.y.toFixed(2), +m.position.z.toFixed(2),
+      +m.quaternion.x.toFixed(3), +m.quaternion.y.toFixed(3), +m.quaternion.z.toFixed(3), +m.quaternion.w.toFixed(3), m.visible ? 1 : 0];
+    return { P, B, ph: this.phase, bs: this.ball.state, ct: this.canThrow() ? 1 : 0, qr: this.qbRunner ? 1 : 0,
+      cq: this.carrier === this.qb ? 1 : 0, kneel: this.result && this.result.kneel ? 1 : 0 };
+  }
+
+  // Guest side: take the host's snapshot as the target state.
+  applyNet(n) {
+    this.net = n;
+    this.phase = n.ph;
+    this.ball.state = n.bs;
+    this.qbRunner = !!n.qr;
+    this.netCanThrow = !!n.ct;
+    this.netCarrierQB = !!n.cq;
+    this.result = n.kneel ? { kneel: true } : null;
+    for (let i = 0; i < this.all.length; i++) {
+      const p = this.all[i], o = i * 7;
+      p.tx = n.P[o]; p.tz = n.P[o + 1];
+      if (p.netInit !== true) { p.x = p.tx; p.z = p.tz; p.netInit = true; }
+      p.vx = n.P[o + 2]; p.vz = n.P[o + 3]; p.face = n.P[o + 4];
+      p.anim.pose = POSES[n.P[o + 5]] || 'idle';
+      p.anim.fallDir = n.P[o + 6];
+      p.speed = Math.hypot(p.vx, p.vz);
+    }
+  }
+
+  // Guest side: glide toward the latest snapshot and animate.
+  animateNet(dt) {
+    const n = this.net;
+    if (!n) return;
+    const k = Math.min(1, dt * 18);
+    for (const p of this.all) {
+      // snap instead of gliding across the field when a new play is set up
+      if (Math.hypot(p.tx - p.x, p.tz - p.z) > 6) { p.x = p.tx; p.z = p.tz; }
+      p.x += (p.tx - p.x) * k;
+      p.z += (p.tz - p.z) * k;
+      animatePlayer(p, dt);
+    }
+    this.qb.model.visible = this.showQB;
+    const B = n.B, m = this.ballMesh;
+    m.position.lerp(new THREE.Vector3(B[0], B[1], B[2]), Math.min(1, dt * 25));
+    m.quaternion.set(B[3], B[4], B[5], B[6]);
+    m.visible = !!B[7] && (this.showQB || !n.cq);
   }
 
   hideAll(v) {
