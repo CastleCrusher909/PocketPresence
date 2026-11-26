@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, DIFFICULTY, DEFAULT_SETTINGS, FIELD } from './config.js';
-import { clamp, lerp, ordinal, fmtClock } from './util.js';
+import { clamp, lerp, ordinal, fmtClock, weighted } from './util.js';
 import { buildField } from './render/field.js';
 import { buildStadium } from './render/stadium.js';
 import { Markers, ViewModel } from './render/props.js';
@@ -79,11 +79,32 @@ let rp = null;
 
 // ------------------------------------------------------------------ multiplayer state
 // role: solo | host | guest. The host runs the real game; the guest sends inputs and draws snapshots.
-const mp = { role: 'solo', link: null, myTeam: 'home', remoteIn: { mx: 0, mz: 0, sprint: false, yaw: 0 }, sendT: 0, menuOpen: false, awaitingPAT: false, offSeen: 'home', specInit: false };
+const mp = { role: 'solo', link: null, myTeam: 'home', remotePos: { off: 'QB', def: 'MLB' }, remoteIn: { mx: 0, mz: 0, sprint: false, yaw: 0 }, sendT: 0, menuOpen: false, awaitingPAT: false, offSeen: 'home', specInit: false };
 const isMP = () => mp.role !== 'solo';
 // is the local player the QB on this play?
-const localOffense = () => !game || mp.role === 'solo' || game.off === mp.myTeam;
-const remoteOffense = () => mp.role === 'host' && !!game && game.off !== mp.myTeam;
+// ---- positions: you can play any position on either side
+const OFF_POSITIONS = [['QB', 'QB'], ['RB', 'RB'], ['X', 'WR X'], ['Z', 'WR Z'], ['H', 'SLOT'], ['LT', 'LT'], ['LG', 'LG'], ['C', 'C'], ['RG', 'RG'], ['RT', 'RT']];
+const DEF_POSITIONS = [['DE_L', 'LE'], ['DT_L', 'LDT'], ['DT_R', 'RDT'], ['DE_R', 'RE'], ['WLB', 'WILL'], ['MLB', 'MIKE'], ['SLB', 'SAM'], ['CB_L', 'LCB'], ['CB_R', 'RCB'], ['FS', 'FS'], ['SS', 'SS']];
+const posLabel = (key) => ([...OFF_POSITIONS, ...DEF_POSITIONS].find((p) => p[0] === key) || [key, key])[1];
+const posPick = { off: 'QB', def: 'MLB' };       // what the local player plays on each side
+let call = { off: null, def: null };             // this play's calls: offense {play, pos}, defense {cov, pos}
+let callSide = 'off';                            // which call screen the local player is looking at
+let cpuSnapAt = Infinity;
+// which side the local player is on this play
+const localSide = () => (!game || game.off === mp.myTeam ? 'off' : 'def');
+const localKey = () => posPick[localSide()];
+const localIsQB = () => localSide() === 'off' && localKey() === 'QB';
+const remoteSide = () => (localSide() === 'off' ? 'def' : 'off');
+const remoteKey = () => mp.remotePos[remoteSide()];
+// who controls each side: 'local', 'remote' (online friend) or undefined (computer)
+function humanSides() {
+  const s = { [localSide()]: 'local' };
+  if (isMP()) s[remoteSide()] = 'remote';
+  return s;
+}
+// kept for the older single-QB code paths
+const localOffense = () => localIsQB();
+const remoteOffense = () => mp.role === 'host' && !!game && remoteSide() === 'off' && remoteKey() === 'QB';
 const send = (m) => { if (mp.link) mp.link.send(m); };
 const myStats = () => (game.statsBy ? game.statsBy[mp.myTeam] : game.stats);
 const canThrowLocal = () => (mp.role === 'guest' ? sim.netCanThrow : sim.canThrow());
@@ -143,6 +164,7 @@ function startGame() {
   settings.quarterMinutes = +document.getElementById('optQuarter').value;
   settings.difficulty = document.getElementById('optDiff').value;
   settings.sensitivity = +document.getElementById('optSens').value;
+  settings.oppDrives = document.getElementById('optOpp').value;
   sim.diff = DIFFICULTY[settings.difficulty];
   game = new Game(settings);
   pcCat = 1; pcSub = [0, 0, 0, 0];
@@ -197,14 +219,14 @@ function applyPossession() {
   const r = off === 'home' ? 0 : Math.PI;
   fieldGroup.rotation.y = r;
   stadium.group.rotation.y = r;
-  sim.showQB = !localOffense();
+  sim.fpKey = localKey();
   mp.offSeen = off;
   mp.specInit = false;
 }
 // sim.setup + tell the guest which play/spot so it can draw routes and tags.
 function simSetup(opts) {
   sim.setup(opts);
-  if (mp.role === 'host' && game) send({ t: 'setup', play: opts.play.id, bx: opts.bx, losZ: opts.losZ, cov: sim.covInfo.key, g: gameSnap() });
+  if (mp.role === 'host' && game) send({ t: 'setup', play: opts.play.id, bx: opts.bx, losZ: opts.losZ, cov: sim.covInfo.key, g: gameSnap(), presnap: !!opts.presnap });
 }
 function setupDisplayFormation() {
   const yard = game ? game.ballYard : 25;
@@ -212,28 +234,80 @@ function setupDisplayFormation() {
   markers.setLOS(50 - yard);
   markers.setFirstDown(game ? game.fdZ : 50 - yard - 10);
   markers.clearRoutes();
-  viewmodel.set(localOffense() && lastPlay.form !== 'under' ? 'ready' : 'hidden');
+  viewmodel.set('hidden');
 }
 
-// audible = true when coming back from the line (keeps the running play clock)
+// Every play needs an offensive call (play + position) and a defensive call (coverage + position).
+// Humans make their side's call on a play-call screen; computer-controlled sides call instantly.
+// audible = true when the offense goes back from the line (keeps the running play clock and the defense's call).
 function toPlaycall(audible = false) {
   state = 'playcall';
   input.unlock();
   charging = false;
   qbTackled = false;
   fallT = 0;
-  if (!audible) game.playClock = 40;
-  if (!audible) setupDisplayFormation();
-  yaw = 0; pitch = -0.06;
-  if (game.mode === 'conversion' && pcCat === 3) pcCat = 1;
-  if (!audible && game.down === 4 && game.mode !== 'conversion') { pcCat = 3; pcSub[3] = 0; }  // 4th down: open on special teams
-  if (remoteOffense()) {           // the guest is calling this play
-    hud.hidePlaycall();
-    send({ t: 'pc', audible, off: game.off, g: gameSnap() });
-    return;
+  cpuSnapAt = Infinity;
+  if (!audible) { game.playClock = 40; setupDisplayFormation(); call = { off: null, def: null }; }
+  else call.off = null;
+  hud.prompt(null);
+  const sides = humanSides();
+  if (!sides.off) {                // the computer's offense
+    const c = cpuOffenseCall();
+    if (c.kick) { (c.kick === 'punt' ? doPunt : doFG)(); return; }
+    call.off = { play: c.play, pos: null };
+  }
+  if (!sides.def && !call.def) call.def = { cov: null, pos: null };   // computer picks the coverage in setup
+  for (const side of ['off', 'def']) {
+    if (call[side]) continue;
+    if (sides[side] === 'local') openLocalCall(side, audible);
+    else if (sides[side] === 'remote') send({ t: 'pc', side, audible, g: gameSnap() });
+  }
+  checkCalls();
+}
+function openLocalCall(side, audible = false) {
+  callSide = side;
+  yaw = side === 'off' ? 0 : Math.PI; pitch = -0.06;
+  if (side === 'off') {
+    if (game.mode === 'conversion' && pcCat === 3) pcCat = 1;
+    if (!audible && game.down === 4 && game.mode !== 'conversion') { pcCat = 3; pcSub[3] = 0; }  // 4th down: open on special teams
   }
   renderPlaycall();
+}
+// both calls in: line up
+function checkCalls() {
+  if (state !== 'playcall') return;
+  if (call.off && call.def) { beginPresnap(); return; }
+  const mine = call[localSide()];
+  if (mine) hud.prompt(`Waiting for ${TEAMS[localSide() === 'off' ? game.def : game.off].name} to call…`);
+}
+function beginPresnap() {
+  hud.hidePlaycall();
   hud.prompt(null);
+  const play = call.off.play;
+  lastPlay = play;
+  simSetup({ play, bx: game.ballX, losZ: game.losZ, down: game.down, toGo: game.toGo, yardLine: game.ballYard, coverage: call.def.cov || undefined, presnap: true });
+  const keys = [];
+  const sides = humanSides();
+  for (const side of ['off', 'def']) {
+    if (sides[side] === 'local') keys.push(posPick[side]);
+    if (sides[side] === 'remote') keys.push(mp.remotePos[side]);
+  }
+  sim.setHumans(keys);
+  sim.fpKey = localKey();
+  markers.setLOS(game.losZ);
+  markers.setFirstDown(game.fdZ);
+  if (localSide() === 'off') markers.showRoutes(sim.routeOverlay()); else markers.clearRoutes();
+  routeFade = 1;
+  setupLocalView();
+  state = 'presnap';
+  // the computer's offense snaps on its own (sooner once the defense says it's ready)
+  cpuSnapAt = sides.off ? Infinity : time + 2.5 + Math.random() * 1.5;
+}
+function setupLocalView() {
+  yaw = localSide() === 'off' ? 0 : Math.PI; pitch = -0.06;
+  viewmodel.set(localIsQB() && lastPlay.form !== 'under' ? 'ready' : 'hidden');
+  eyeH = localIsQB() && lastPlay.form === 'under' ? 1.7 : 1.93;
+  qbTackled = false; fallT = 0;
 }
 function kickItems() {
   const items = [{ label: 'PUNT', sub: game.down === 4 ? 'Flip the field' : 'Punt it away (gives up the ball)', action: doPunt }];
@@ -243,7 +317,19 @@ function kickItems() {
     : { label: 'FIELD GOAL', sub: `${d} yds · out of range`, action: () => {}, disabled: true });
   return items;
 }
+const DEF_CALLS = {
+  man: [['cover1', 'COVER 1', 'Man-to-man, one deep safety'], ['cover1rob', 'ROBBER', 'Man, a safety lurks in the middle'], ['twoMan', '2 MAN', 'Man under, two deep safeties']],
+  zone: [['cover2', 'COVER 2', 'Two deep halves, corners in the flats'], ['cover3', 'COVER 3', 'Three deep, four underneath']],
+  blitz: [['cover0', 'COVER 0', 'Six rush, nobody deep'], ['fireZone', 'FIRE ZONE', 'Five rush, three deep behind it']],
+};
+let dcSub = 0;
 function currentMenu() {
+  if (callSide === 'def') {
+    const subs = [{ id: 'man', name: 'Man' }, { id: 'zone', name: 'Zone' }, { id: 'blitz', name: 'Blitz' }];
+    const cats = [{ id: 'def', name: 'DEFENSIVE CALL', subs }];
+    const items = DEF_CALLS[subs[dcSub].id].map(([cov, label, sub]) => ({ label, sub, action: () => pickCoverage(cov) }));
+    return { cats, items, plays: [], def: true };
+  }
   const cats = PLAY_CATEGORIES.map((c) => ({ ...c, disabled: c.id === 'st' && game.mode === 'conversion' }));
   const c = cats[pcCat], sub = c.subs[pcSub[pcCat]];
   if (c.id === 'st' && sub.id === 'kick') return { cats, items: kickItems(), plays: [] };
@@ -251,49 +337,78 @@ function currentMenu() {
 }
 function renderPlaycall() {
   const m = currentMenu();
+  const list = callSide === 'def' ? DEF_POSITIONS : OFF_POSITIONS;
   hud.showPlaycall({
-    cats: m.cats, cat: pcCat, sub: pcSub[pcCat], game, plays: m.plays, items: m.items, onPick: pickPlay,
-    onCat: (i) => { pcCat = i; renderPlaycall(); },
-    onSub: (i) => { pcSub[pcCat] = i; renderPlaycall(); },
+    cats: m.cats, cat: m.def ? 0 : pcCat, sub: m.def ? dcSub : pcSub[pcCat], game, plays: m.plays, items: m.items, onPick: pickPlay,
+    onCat: (i) => { if (!m.def) { pcCat = i; renderPlaycall(); } },
+    onSub: (i) => { if (m.def) dcSub = i; else pcSub[pcCat] = i; renderPlaycall(); },
+    positions: { list, sel: posPick[callSide], onPick: (k) => { posPick[callSide] = k; renderPlaycall(); } },
+    title: callSide === 'def' ? `DEFENSE · ${game.downText()} · ${game.spotText()}` : null,
   });
 }
-
-function pickPlay(play) {
-  if (state !== 'playcall' && state !== 'presnap') return;
-  if (mp.role === 'guest') {       // tell the host; it sets the play up for both of us
-    send({ t: 'pick', id: play.id });
-    hud.hidePlaycall();
-    yaw = 0; pitch = -0.06;
-    input.lock();
-    state = 'presnap';
-    return;
-  }
-  lastPlay = play;
-  hud.hidePlaycall();
-  hud.fade(true);
-  setTimeout(() => hud.fade(false), 160);
-  simSetup({ play, bx: game.ballX, losZ: game.losZ, down: game.down, toGo: game.toGo, yardLine: game.ballYard });
-  markers.setLOS(game.losZ);
-  markers.setFirstDown(game.fdZ);
-  markers.showRoutes(sim.routeOverlay());
-  routeFade = 1;
-  state = 'presnap';
-  if (!localOffense()) { markers.showRoutes([]); return; }   // the guest's play: nothing local to set up
-  viewmodel.set(play.form !== 'under' ? 'ready' : 'hidden');
-  yaw = 0; pitch = -0.06;
-  eyeH = play.form !== 'under' ? 1.93 : 1.7;
-  // picking a play is a click or key press, which browsers accept as permission to capture the mouse
-  input.lock();
+function cyclePosition(dir) {
+  const list = callSide === 'def' ? DEF_POSITIONS : OFF_POSITIONS;
+  const i = list.findIndex((p) => p[0] === posPick[callSide]);
+  posPick[callSide] = list[(i + dir + list.length) % list.length][0];
+  renderPlaycall();
 }
 
+// local offense picks a play
+function pickPlay(play) {
+  if (state !== 'playcall' || callSide !== 'off') return;
+  hud.hidePlaycall();
+  input.lock();      // picking is a click or key press, which browsers accept as permission to capture the mouse
+  if (mp.role === 'guest') { send({ t: 'pick', id: play.id, pos: posPick.off }); hud.prompt('Waiting for the defense…'); return; }
+  call.off = { play, pos: posPick.off };
+  checkCalls();
+}
+// local defense picks a coverage
+function pickCoverage(cov) {
+  if (state !== 'playcall' || callSide !== 'def') return;
+  hud.hidePlaycall();
+  input.lock();
+  if (mp.role === 'guest') { send({ t: 'dpick', cov, pos: posPick.def }); hud.prompt('Waiting for the offense…'); return; }
+  call.def = { cov, pos: posPick.def };
+  checkCalls();
+}
+
+// The offense snaps (Space). On defense against the computer, Space means "ready" and it snaps shortly after.
 function doSnap() {
   if (state !== 'presnap') return;
-  if (mp.role === 'guest') { send({ t: 'snap' }); input.lock(); return; }
-  if (localOffense()) input.lock();   // Space is a key press too, so this works if the earlier capture didn't
+  input.lock();
+  if (localSide() === 'def') {
+    if (!isMP()) cpuSnapAt = Math.min(cpuSnapAt, time + 0.4 + Math.random() * 0.8);
+    return;
+  }
+  if (mp.role === 'guest') { send({ t: 'snap' }); return; }
+  doSnapNow();
+}
+function doSnapNow() {
+  if (state !== 'presnap') return;
   rec.frames = []; rec.marks = [];
   sim.snap();
   state = 'live';
   charging = false;
+}
+
+// The computer's play call: run/pass by down and distance, kicks on 4th down.
+function cpuOffenseCall() {
+  const g = game;
+  if (g.mode !== 'conversion' && g.down === 4) {
+    const d = g.fieldGoalDistance();
+    const goForIt = g.toGo <= 2 && g.ballYard >= 45 && Math.random() < 0.5;
+    if (!goForIt && g.canKickFG() && d <= 52) return { kick: 'fg' };
+    if (!goForIt) return { kick: 'punt' };
+  }
+  const short = g.toGo <= 3, long = g.toGo >= 9;
+  const runP = g.mode === 'conversion' ? 0.3 : short ? 0.6 : long ? 0.22 : 0.45;
+  let pool;
+  if (Math.random() < runP) pool = PLAYS.filter((p) => p.cat === 'run' && (p.run.type !== 'qb' || g.toGo <= 1));
+  else {
+    const sub = long ? weighted([['deep', 0.45], ['short', 0.45], ['quick', 0.1]]) : weighted([['quick', 0.35], ['short', 0.45], ['deep', 0.2]]);
+    pool = PLAYS.filter((p) => (p.cat === 'pass' || p.cat === 'pa') && p.sub === sub);
+  }
+  return { play: pool[Math.floor(Math.random() * pool.length)] };
 }
 
 function finishPlay() {
@@ -335,7 +450,13 @@ function goForTwo() { hideModal(); mp.awaitingPAT = false; game.startConversion(
 function patChoice() {
   state = 'modal';
   input.unlock();
-  if (remoteOffense()) {           // the guest scored: they choose
+  const offBy = humanSides().off;
+  if (!offBy) {                    // the computer scored: it decides
+    const behindBy = game.score[game.def] - game.score[game.off];
+    if (game.quarter >= 4 && (behindBy === 2 || behindBy === 5) && Math.random() < 0.7) goForTwo(); else kickXP();
+    return;
+  }
+  if (offBy === 'remote') {        // the guest scored: they choose
     mp.awaitingPAT = true;
     hud.modal({ kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: scoreHTML() + `Waiting for ${TEAMS[game.off].name} to choose…`, actions: [] });
     send({ t: 'pat', body: scoreHTML() });
@@ -361,8 +482,9 @@ function mpSwitch(start, pre = '') {
   outcomeVisuals({ headline: `${TEAMS[game.off].abbr} BALL`, sub: `${pre ? pre + ' · ' : ''}${TEAMS[game.off].name} take over at their ${Math.round(start)}` }, 2.2);
   afterEvent(toPlaycall);
 }
+const liveDrives = () => isMP() || settings.oppDrives === 'play';
 function runOppDrive(start, pre = '') {
-  if (isMP()) return mpSwitch(start, pre);
+  if (liveDrives()) return mpSwitch(start, pre);
   state = 'modal';
   input.unlock();
   const r = game.simulateOpponentDrive(start);
@@ -395,7 +517,7 @@ function afterEvent(next) {
     showModal({
       kicker: 'HALFTIME', title: `${TEAMS.home.abbr} ${game.score.home} – ${TEAMS.away.abbr} ${game.score.away}`,
       body: statLine() + `<div style="margin-top:8px;color:#a9b3c4">${TEAMS.away.name} receive the second-half kickoff.</div>`,
-      actions: [{ label: 'START 2ND HALF', key: 'Enter', run: () => { hideModal(); if (isMP()) game.off = 'home'; runOppDrive(25, 'Second-half kickoff, touchback'); } }],
+      actions: [{ label: 'START 2ND HALF', key: 'Enter', run: () => { hideModal(); if (liveDrives()) game.off = 'home'; runOppDrive(25, 'Second-half kickoff, touchback'); } }],
     });
     return;
   }
@@ -469,8 +591,11 @@ input.on('key', (code) => {
     else if ((code === 'Enter' || code === 'Space') && hud.modalActions.length) hud.modalActions[0].run();
     return;
   }
-  if (state === 'playcall' && localOffense()) {
+  if (state === 'playcall' && hud.playcallOpen()) {
     const nCats = PLAY_CATEGORIES.length;
+    if (code === 'BracketLeft' || code === 'BracketRight') { cyclePosition(code === 'BracketRight' ? 1 : -1); return; }
+    if (callSide === 'def' && (code === 'KeyA' || code === 'KeyD')) { dcSub = (dcSub + (code === 'KeyD' ? 1 : -1) + 3) % 3; renderPlaycall(); return; }
+    if (callSide === 'def' && (code === 'KeyQ' || code === 'KeyE')) return;
     if (code === 'KeyQ' || code === 'KeyE') {
       do { pcCat = (pcCat + (code === 'KeyE' ? 1 : -1) + nCats) % nCats; }
       while (game.mode === 'conversion' && PLAY_CATEGORIES[pcCat].id === 'st');
@@ -492,9 +617,9 @@ input.on('key', (code) => {
     }
     return;
   }
-  if (state === 'presnap' && localOffense()) {
+  if (state === 'presnap') {
     if (code === 'Space') doSnap();
-    if (code === 'Tab') { if (mp.role === 'guest') send({ t: 'audible' }); else toPlaycall(true); }
+    if (code === 'Tab' && localSide() === 'off') { if (mp.role === 'guest') send({ t: 'audible' }); else toPlaycall(true); }
     if (code === 'KeyR') { showRoutes = !showRoutes; }
     return;
   }
@@ -504,9 +629,12 @@ input.on('down', (button) => {
   audio.init();
   if (state === 'replay' && button === 0) { skipReplay(); return; }
   if (state === 'menu' || state === 'modal' || state === 'playcall' || state === 'paused' || state === 'replay' || mp.menuOpen) return;
-  if (!localOffense()) return;
   if (!input.locked) { input.lock(); return; }
   if (state !== 'live') return;
+  if (!localIsQB()) {
+    if (button === 0) { if (mp.role === 'guest') send({ t: 'act' }); else sim.humanAct(localKey()); }
+    return;
+  }
   if (button === 0 && canThrowLocal()) { charging = true; charge = 0; }
   if (button === 2 && (charging || canThrowLocal())) {
     charging = false;
@@ -523,7 +651,7 @@ input.on('up', (button) => {
 
 input.on('lock', (locked, byGame) => {
   // Esc while the mouse is captured releases it: treat that as "pause" (but not when the game released it)
-  if (!locked && !byGame && localOffense() && (state === 'live' || state === 'presnap') && document.getElementById('help').classList.contains('hidden')) pause();
+  if (!locked && !byGame && (state === 'live' || state === 'presnap') && document.getElementById('help').classList.contains('hidden')) pause();
 });
 
 let pausedAt = 0;
@@ -555,7 +683,7 @@ function closePauseUI() {
   document.getElementById('help').classList.add('hidden');
 }
 function resume() {
-  if (mp.menuOpen) { mp.menuOpen = false; closePauseUI(); if (localOffense() && (state === 'live' || state === 'presnap')) input.lock(); return; }
+  if (mp.menuOpen) { mp.menuOpen = false; closePauseUI(); if (state === 'live' || state === 'presnap') input.lock(); return; }
   if (state !== 'paused') return;
   closePauseUI();
   state = prevState;
@@ -597,7 +725,8 @@ let lastPop = 0;
 function onSimEvent(e) {
   if (mp.role === 'host') send({ t: 'ev', e: { type: e.type, who: e.who } });
   if (mp.role !== 'guest' && ['catch', 'int', 'tackle', 'sack', 'fumble', 'whistle'].includes(e.type)) rec.marks.push({ type: e.type, t: sim.t });
-  const me = localOffense();
+  const me = localIsQB();              // first-person QB effects (arms, ball)
+  const mine = e.who && e.who === localKey();
   switch (e.type) {
     case 'snap': audio.hut(sim.play.form !== 'under' ? 'Hut!' : 'Set, hut!'); break;
     case 'received': if (me) viewmodel.set('holding'); break;
@@ -611,10 +740,10 @@ function onSimEvent(e) {
     case 'tackle':
     case 'sack':
       audio.hit();
-      if (e.who === 'QB' && me) { hud.hit(); shake = 1; qbTackled = true; viewmodel.set('hidden'); }
+      if (mine) { hud.hit(); shake = 1; qbTackled = true; viewmodel.set('hidden'); }
       else {
-        const c = sim.by[e.who];
-        const d = c ? Math.hypot(c.x - sim.qb.x, c.z - sim.qb.z) : 30;
+        const c = sim.by[e.who], you = sim.by[localKey()] || sim.qb;
+        const d = c ? Math.hypot(c.x - you.x, c.z - you.z) : 30;
         shake = Math.max(shake, clamp(0.35 - d / 40, 0, 0.35));
       }
       if (e.type === 'sack') exciteBoost = 0.8;
@@ -626,12 +755,14 @@ function onSimEvent(e) {
     case 'fumble': hud.toast('FUMBLE!', 1500); exciteBoost = 1; break;
     case 'scramble': if (me) hud.toast('Scramble! Past the line: no more passing', 1600); break;
     case 'whistle': audio.whistle(); break;
+    case 'swim': if (mine) hud.toast('Swim move!'); audio.thud(0.25, 240); break;
   }
 }
 
 // ------------------------------------------------------------------ update
 function qbControl(dt) {
-  if (mp.menuOpen) return { mx: 0, mz: 0, sprint: false, lookYaw: yaw, look: { x: sim.qb.x - Math.sin(yaw) * 16, z: sim.qb.z - Math.cos(yaw) * 16 } };
+  const me = sim.by[localKey()] || sim.qb;
+  if (mp.menuOpen) return { mx: 0, mz: 0, f: 0, sprint: false, lookYaw: yaw, look: { x: me.x - Math.sin(yaw) * 16, z: me.z - Math.cos(yaw) * 16 } };
   let f = 0, r = 0;
   if (input.down('KeyW')) f += 1;
   if (input.down('KeyS')) f -= 1;
@@ -642,9 +773,9 @@ function qbControl(dt) {
   let mx = fx * f + rx * r, mz = fz * f + rz * r;
   const l = Math.hypot(mx, mz);
   if (l > 0) { mx /= l; mz /= l; }
-  // where the QB's eyes are pointed (for defenders reading him)
-  const look = { x: sim.qb.x - Math.sin(yaw) * 16, z: sim.qb.z - Math.cos(yaw) * 16 };
-  return { mx, mz, sprint: input.down('ShiftLeft') || input.down('ShiftRight'), lookYaw: yaw, look };
+  // where your eyes are pointed (zone defenders read the QB's)
+  const look = { x: me.x - Math.sin(yaw) * 16, z: me.z - Math.cos(yaw) * 16 };
+  return { mx, mz, f, sprint: input.down('ShiftLeft') || input.down('ShiftRight'), lookYaw: yaw, look };
 }
 
 function updateLook(dt) {
@@ -667,7 +798,12 @@ function update(dt) {
   if (state !== 'menu') updateLook(dt);
   else { yaw = Math.sin(time * 0.12) * 0.45; pitch = -0.05 + Math.sin(time * 0.09) * 0.03; }
 
-  const ctrl = state === 'menu' ? null : remoteOffense() ? remoteCtrl() : qbControl(dt);
+  // controls for every human-controlled player this play (you, plus your online friend)
+  const ctrl = {};
+  if (state !== 'menu' && game) {
+    ctrl[localKey()] = qbControl(dt);
+    if (mp.role === 'host') ctrl[remoteKey()] = remoteCtrl();
+  }
   switch (state) {
     case 'playcall':
     case 'presnap': {
@@ -675,13 +811,14 @@ function update(dt) {
       if (state === 'presnap') game.playClock -= dt;   // play clock waits while you pick a play
       if (game.clock <= 0 && game.clockRunning) { hud.hidePlaycall(); afterEvent(toPlaycall); break; }
       if (game.playClock <= 0) { delayOfGame(); break; }
+      if (state === 'presnap' && time >= cpuSnapAt) { doSnapNow(); break; }
       sim.update(dt, ctrl);
       break;
     }
     case 'live': {
       game.tick(dt, true);
       if (charging) charge = Math.min(1, charge + dt / 1.2);
-      if (charging && !sim.canThrow()) charging = false;
+      if (charging && !(localIsQB() && sim.canThrow())) charging = false;
       viewmodel.charge = charging ? charge : 0;
       sim.update(dt, ctrl);
       recordFrame();
@@ -703,7 +840,7 @@ function update(dt) {
       break;
     case 'modal':
     case 'menu':
-      sim.update(dt, null);
+      sim.update(dt, {});
       break;
   }
   if (state !== 'replay') sim.animate(dt);
@@ -711,19 +848,34 @@ function update(dt) {
   renderFrame(dt);
 }
 
+// one-line control hint for the position you're playing
+function roleHint(key) {
+  if (key === 'QB') return '';
+  if (key === 'RB') return 'Runs: get to the QB for the handoff · Passes: click to go up for the ball';
+  if (['X', 'Z', 'H'].includes(key)) return 'Run your route · click to go up for the ball';
+  if (['LT', 'LG', 'C', 'RG', 'RT'].includes(key)) return 'Run into a rusher to block · hold <kbd>W</kbd> to drive · <kbd>S</kbd> to let go';
+  if (['DE_L', 'DT_L', 'DT_R', 'DE_R'].includes(key)) return '<kbd>CLICK</kbd> swim past your blocker · hold <kbd>W</kbd> to bull rush';
+  return 'Tackle on contact · <kbd>CLICK</kbd> near the ball to swat or pick it';
+}
+
 // Camera, markers, crowd and HUD: shared by single player, host and guest.
 function renderFrame(dt) {
   const replaying = state === 'replay';
-  const spectating = replaying || (!!game && !localOffense());
+  const spectating = replaying;
   document.getElementById('replayTag').classList.toggle('hidden', !replaying);
   if (replaying) { const sk = document.querySelector('#replayTag .rp-skip'), t = replaySkipText(); if (sk.innerHTML !== t) sk.innerHTML = t; }
   document.body.classList.toggle('replaying', replaying);
-  // ---- camera ----
+  // ---- camera: first person from whichever player you are ----
   const qb = sim.qb;
-  const under = sim.play && sim.play.form === 'under' && sim.phase === 'pre';
-  const targetEye = sim.result && sim.result.kneel ? 1.05 : under ? 1.7 : 1.93;
-  eyeH = lerp(eyeH, targetEye, clamp(dt * (under ? 10 : 5), 0, 1));
-  const spd = Math.hypot(qb.vx, qb.vz);
+  const me = (game && sim.by[localKey()]) || qb;
+  const isQB = !game || localIsQB();
+  const pre = sim.phase === 'pre';
+  const under = isQB && sim.play && sim.play.form === 'under' && pre;
+  const pose = me.anim.pose;
+  let targetEye = pre ? (pose === 'stance3' ? 1.3 : pose === 'stance2' ? 1.72 : under ? 1.7 : 1.93) : 1.93;
+  if (isQB && sim.result && sim.result.kneel) targetEye = 1.05;
+  eyeH = lerp(eyeH, targetEye, clamp(dt * (pre ? 10 : 5), 0, 1));
+  const spd = Math.hypot(me.vx, me.vz);
   const bob = Math.sin(time * (6 + spd * 1.1)) * 0.025 * clamp(spd / 6, 0, 1);
   let y = eyeH + bob;
   let roll = 0, pAdd = 0;
@@ -739,12 +891,10 @@ function renderFrame(dt) {
   if (replaying) {
     replayCam(dt);
     viewmodel.set('hidden');
-  } else if (spectating) {
-    spectatorCam(dt);
-    viewmodel.set('hidden');
   } else {
-    camera.position.set(qb.x + (Math.random() - 0.5) * sh, y + (Math.random() - 0.5) * sh, qb.z);
+    camera.position.set(me.x + (Math.random() - 0.5) * sh, y + (Math.random() - 0.5) * sh, me.z);
     camera.rotation.set(pitch + pAdd + (Math.random() - 0.5) * sh * 0.5, yaw, roll);
+    if (!isQB) viewmodel.set('hidden');
   }
   viewmodel.update(dt, bob * 0.6);
 
@@ -753,13 +903,22 @@ function renderFrame(dt) {
   routeFade = lerp(routeFade, routesOn ? 1 : 0, clamp(dt * (routesOn ? 8 : 3), 0, 1));
   markers.setRoutesOpacity(routeFade);
   let aimYds = 0;
-  if (state === 'live' && charging) {
+  if (state === 'live' && charging && isQB) {
     const a = previewLanding(charge);
     aimYds = Math.hypot(a.x - qb.x, a.z - qb.z);
     const col = charge < 0.4 ? '#ffffff' : charge < 0.75 ? '#f5c518' : '#ff8a3d';
     markers.setAim(a.x, a.z, true, col, clamp(aimYds / 16, 0.55, 3), aimYds, qb.x, qb.z);
     markers.fadeChevNearCrosshair(camera);  // small up close, grows downfield
-  } else markers.setAim(0, 0, false);
+  } else {
+    // receivers and defenders see where a thrown ball will come down
+    const land = !isQB && state === 'live' && sim.ball.state === 'air'
+      ? (mp.role === 'guest' ? sim.netLanding : sim.throwInfo && [sim.throwInfo.x, sim.throwInfo.z]) : null;
+    if (land) {
+      const d = Math.hypot(land[0] - me.x, land[1] - me.z);
+      markers.setAim(land[0], land[1], true, '#ffffff', clamp(d / 16, 0.55, 3), d, me.x, me.z);
+      markers.fadeChevNearCrosshair(camera);
+    } else markers.setAim(0, 0, false);
+  }
 
   // ---- crowd / stadium ----
   let target = state === 'live' ? (sim.ball.state === 'air' ? 0.55 : 0.32) : 0.18;
@@ -777,24 +936,25 @@ function renderFrame(dt) {
   // ---- HUD ----
   if (game) {
     hud.scorebug(game, mp.myTeam);
+    hud.playerCard(posLabel(localKey()), me.num, localSide());
     const w = window.innerWidth, h = window.innerHeight;
     const qbHasIt = mp.role === 'guest' ? sim.netCarrierQB : sim.carrier === qb;
-    const tagsOn = !spectating && showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (qbHasIt || sim.ball.state === 'snap') && !sim.qbRunner));
+    const tagsOn = isQB && !spectating && showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (qbHasIt || sim.ball.state === 'snap') && !sim.qbRunner));
     hud.tags(sim, camera, tagsOn, w, h, charging);
-    hud.meter(charging, charge, canThrowLocal() || state !== 'live', aimYds);
+    hud.meter(charging && isQB, charge, !isQB || canThrowLocal() || state !== 'live', aimYds);
     hud.crosshair(!spectating && (state === 'live' || state === 'presnap'));
+    const hint = roleHint(localKey());
     if (replaying) {
       hud.prompt(null);
-    } else if (spectating) {
-      hud.prompt(state === 'playcall' || state === 'presnap' || state === 'live'
-        ? `${TEAMS[game.off].name} have the ball${state === 'playcall' ? ' · calling a play…' : ''}` : null);
     } else if (state === 'presnap') {
-      hud.prompt(input.locked
-        ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible · <kbd>R</kbd> routes${game.down === 3 || game.down === 4 ? ` · ${game.downText()}` : ''}`
-        : `<kbd>SPACE</kbd> to snap and take control of your eyes · <kbd>TAB</kbd> audible`);
+      const def = localSide() === 'def';
+      const lead = def
+        ? (isMP() ? '' : '<kbd>SPACE</kbd> ready')
+        : (input.locked ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible${isQB ? ' · <kbd>R</kbd> routes' : ''}` : '<kbd>SPACE</kbd> to snap and take control of your eyes');
+      hud.prompt([lead, hint].filter(Boolean).join(' · ') || null);
     } else if (state === 'live' && !input.locked) {
       hud.prompt('<kbd>CLICK</kbd> to grab the mouse');
-    } else hud.prompt(null);
+    } else if (state !== 'playcall') hud.prompt(null);
   }
 }
 
@@ -853,7 +1013,7 @@ function replaySkipText() {
 function endReplay() {
   if (state !== 'replay') return;
   rp = null;
-  sim.showQB = !localOffense();
+  sim.fpKey = localKey();
   const out = pending;
   if (out) proceed(out); else afterEvent(toPlaycall);
 }
@@ -906,7 +1066,7 @@ function spectatorCam(dt) {
 // host: the guest's QB controls
 function remoteCtrl() {
   const r = mp.remoteIn, q = sim.qb;
-  return { mx: r.mx || 0, mz: r.mz || 0, sprint: !!r.sprint, lookYaw: r.yaw || 0, look: { x: q.x - Math.sin(r.yaw || 0) * 16, z: q.z - Math.cos(r.yaw || 0) * 16 } };
+  return { mx: r.mx || 0, mz: r.mz || 0, f: r.f || 0, sprint: !!r.sprint, lookYaw: r.yaw || 0, look: { x: q.x - Math.sin(r.yaw || 0) * 16, z: q.z - Math.cos(r.yaw || 0) * 16 } };
 }
 function gameSnap() {
   const d = game.fieldGoalDistance();
@@ -926,21 +1086,31 @@ function hostSend(dt) {
 }
 function hostMsg(m) {
   if (!game) return;
-  const remote = remoteOffense();
+  const rs = remoteSide();                     // the side the guest is on this play
+  const remoteQB = rs === 'off' && remoteKey() === 'QB';
   switch (m.t) {
     case 'in': mp.remoteIn = m; break;
-    case 'pick': if (remote && (state === 'playcall' || state === 'presnap')) { const p = PLAYS.find((x) => x.id === m.id); if (p) pickPlay(p); } break;
-    case 'kick': if (remote && state === 'playcall') (m.what === 'punt' ? doPunt : doFG)(); break;
-    case 'snap': if (remote) doSnap(); break;
-    case 'audible': if (remote && state === 'presnap') toPlaycall(true); break;
+    case 'pick':                               // guest's offensive call
+      if (state === 'playcall' && rs === 'off' && !call.off) {
+        const p = PLAYS.find((x) => x.id === m.id);
+        if (p) { mp.remotePos.off = m.pos || 'QB'; call.off = { play: p, pos: mp.remotePos.off }; checkCalls(); }
+      }
+      break;
+    case 'dpick':                              // guest's defensive call
+      if (state === 'playcall' && rs === 'def' && !call.def) { mp.remotePos.def = m.pos || 'MLB'; call.def = { cov: m.cov, pos: mp.remotePos.def }; checkCalls(); }
+      break;
+    case 'kick': if (rs === 'off' && state === 'playcall') (m.what === 'punt' ? doPunt : doFG)(); break;
+    case 'snap': if (rs === 'off') doSnapNow(); break;
+    case 'audible': if (rs === 'off' && state === 'presnap') toPlaycall(true); break;
     case 'throw':
-      if (remote && sim.canThrow()) {
+      if (remoteQB && sim.canThrow()) {
         const d = new THREE.Vector3(m.dir[0], m.dir[1], m.dir[2]).normalize();
         const from = new THREE.Vector3(sim.qb.x, 1.93, sim.qb.z).addScaledVector(d, 0.5);
         sim.throwBall(from, d, clamp(m.power, 0, 1));
       }
       break;
-    case 'pump': if (remote) sim.pumpFake(); break;
+    case 'pump': if (remoteQB) sim.pumpFake(); break;
+    case 'act': if (state === 'live') sim.humanAct(remoteKey()); break;
     case 'patChoice': if (mp.awaitingPAT) (m.v === 'two' ? goForTwo : kickXP)(); break;
     case 'skipReplay': if (state === 'replay') voteSkip(mp.myTeam === 'home' ? 'away' : 'home'); break;
   }
@@ -980,9 +1150,9 @@ function guestMsg(m) {
       mp.replayCam = m.cam || null;
       mp.replayVotes = m.rv || [];
       if (m.st !== 'replay') mp.mySkip = false;
-      sim.showQB = m.st === 'replay' ? true : !localOffense();   // replays show your own QB too
+      sim.fpKey = m.st === 'replay' ? null : localKey();   // replays show your own player too
       if (game.off !== mp.offSeen) applyPossession();
-      if (!(state === 'presnap' && m.st === 'playcall')) state = m.st;   // keep our just-picked play until the host catches up
+      state = m.st;
       if (state !== 'live') charging = false;
       break;
     case 'setup': {
@@ -992,23 +1162,17 @@ function guestMsg(m) {
       lastPlay = play;
       markers.setLOS(m.losZ);
       markers.setFirstDown(game.fdZ);
-      if (localOffense()) {
-        markers.showRoutes(sim.routeOverlay());
-        routeFade = 1;
-        viewmodel.set(play.form !== 'under' ? 'ready' : 'hidden');
-        eyeH = play.form !== 'under' ? 1.93 : 1.7;
-        qbTackled = false; fallT = 0;
-      } else markers.clearRoutes();
+      sim.fpKey = localKey();
+      if (localSide() === 'off') { markers.showRoutes(sim.routeOverlay()); routeFade = 1; } else markers.clearRoutes();
+      if (m.presnap) setupLocalView();
       break;
     }
     case 'pc':
-      if (!game || !localOffense()) return;
+      if (!game || m.side !== localSide()) return;
       state = 'playcall';
       input.unlock();
-      qbTackled = false; fallT = 0; yaw = 0; pitch = -0.06;
-      if (game.mode === 'conversion' && pcCat === 3) pcCat = 1;
-      if (!m.audible && game.down === 4 && game.mode !== 'conversion') { pcCat = 3; pcSub[3] = 0; }
-      renderPlaycall();
+      qbTackled = false; fallT = 0;
+      openLocalCall(m.side, m.audible);
       break;
     case 'out': outcomeVisuals(m.out, m.delay); break;
     case 'ev': onSimEvent(m.e); break;
@@ -1036,12 +1200,12 @@ function guestUpdate(dt) {
     if (!sim.netCanThrow) charging = false;
   }
   viewmodel.charge = charging ? charge : 0;
-  if (game && localOffense()) {   // our controls go to the host ~30x a second
+  if (game) {   // our controls go to the host ~30x a second
     mp.sendT += dt;
     if (mp.sendT > 1 / 30) {
       mp.sendT = 0;
       const c = qbControl(dt);
-      send({ t: 'in', mx: +c.mx.toFixed(3), mz: +c.mz.toFixed(3), sprint: c.sprint, yaw: +yaw.toFixed(4) });
+      send({ t: 'in', mx: +c.mx.toFixed(3), mz: +c.mz.toFixed(3), f: c.f, sprint: c.sprint, yaw: +yaw.toFixed(4) });
     }
   }
   sim.animateNet(dt);
@@ -1059,8 +1223,9 @@ function mpLeave() {
     viewmodel.setTeam(TEAMS.home);
     sim.setColors(TEAMS.home, TEAMS.away);
     fieldGroup.rotation.y = stadium.group.rotation.y = 0;
-    sim.showQB = false;
+    sim.fpKey = 'QB';
     mp.offSeen = 'home';
+    mp.remotePos = { off: 'QB', def: 'MLB' };
   }
 }
 function mpLost() {
@@ -1132,6 +1297,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+sim.fpKey = 'QB';
 setupDisplayFormation();
 document.getElementById('loading').classList.add('hidden');
 requestAnimationFrame(frame);
@@ -1156,6 +1322,7 @@ window.__qb = {
     return sim.throwBall(releasePoint(), aimDir(), p);
   },
   pause, resume, hud, mp, hostMsg, guestMsg, rec, get rp() { return rp; },
+  posPick, pickCoverage, get call() { return call; }, get callSide() { return callSide; }, settings,
   preview: (p) => previewLanding(p),
   modal: () => hud.modalActions && hud.modalActions[0].run(),
   setTime: (s) => { if (game) game.clock = s; },

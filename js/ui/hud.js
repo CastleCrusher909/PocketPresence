@@ -154,10 +154,10 @@ export class HUD {
   // ---- play call (Madden-style: category -> sub-category -> plays) ----
   // cats: PLAY_CATEGORIES; cat/sub: selected indices; plays: plays in the selected sub;
   // items: special-teams actions to show instead of plays (kicking).
-  showPlaycall({ cats, cat, sub, game, plays, items, onPick, onCat, onSub }) {
+  showPlaycall({ cats, cat, sub, game, plays, items, onPick, onCat, onSub, positions, title }) {
     const pc = this.el.playcall;
     pc.classList.remove('hidden');
-    this.el.pcallTitle.textContent = game.mode === 'conversion' ? 'TWO-POINT PLAY' : `CALL A PLAY · ${game.downText()} · ${game.spotText()}`;
+    this.el.pcallTitle.textContent = title || (game.mode === 'conversion' ? 'TWO-POINT PLAY' : `CALL A PLAY · ${game.downText()} · ${game.spotText()}`);
     const tabs = document.getElementById('pcallTabs');
     tabs.innerHTML = '';
     const row1 = document.createElement('div'); row1.className = 'pcat-row';
@@ -181,6 +181,20 @@ export class HUD {
     });
     row2.insertAdjacentHTML('beforeend', '<span class="kb sm">D</span>');
     tabs.append(row1, row2);
+    if (positions) {
+      // "You play" chips: pick your position for this play
+      const row3 = document.createElement('div'); row3.className = 'ppos-row';
+      row3.innerHTML = '<span class="ppos-label">YOU PLAY</span><span class="kb sm">[</span>';
+      for (const [key, label] of positions.list) {
+        const b = document.createElement('button');
+        b.className = `ppos ${key === positions.sel ? 'sel' : ''}`;
+        b.textContent = label;
+        b.addEventListener('click', (e) => { e.stopPropagation(); positions.onPick(key); });
+        row3.appendChild(b);
+      }
+      row3.insertAdjacentHTML('beforeend', '<span class="kb sm">]</span>');
+      tabs.appendChild(row3);
+    }
 
     const cards = this.el.pcallCards;
     cards.innerHTML = '';
@@ -204,6 +218,17 @@ export class HUD {
       c.addEventListener('click', (e) => { e.stopPropagation(); onPick(play); });
       cards.appendChild(c);
     });
+  }
+  playcallOpen() { return !this.el.playcall.classList.contains('hidden'); }
+  // the player card shows the position you're playing right now
+  playerCard(label, num, side) {
+    const key = `${label}|${num}|${side}`;
+    if (this._pc === key) return;
+    this._pc = key;
+    const badge = document.querySelector('#playercard .pc-badge');
+    badge.textContent = label.length > 4 ? label.slice(0, 4) : label;
+    badge.classList.toggle('def', side === 'def');
+    document.querySelector('#playercard .pc-name').innerHTML = `YOU <span>${label} #${num}</span>`;
   }
   hidePlaycall() { this.el.playcall.classList.add('hidden'); }
 

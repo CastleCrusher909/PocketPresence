@@ -71,7 +71,8 @@ export class PlaySim {
     for (const p of this.defense) this.by[p.key] = p;
     this.qb = this.by.QB;
     for (const p of this.all) if (p.model) scene.add(p.model);
-    this.showQB = false;          // true when watching someone else's drive (multiplayer spectator)
+    this.fpKey = null;            // the local player's own key: their model is hidden (first person)
+    this.humans = {};
     this.colorKey = TEAMS.home.abbr;
     this.ballMesh = createBallModel(1.15);
     scene.add(this.ballMesh);
@@ -101,6 +102,7 @@ export class PlaySim {
     this.paUntil = -1;
     this.handedOff = false;
     this.autoEnd = null;
+    this.qbRead = null;
     this.lookPoint = { x: bx, z: losZ - 12 };
     this.stats = { completion: false, attempt: false, int: false, sack: false, airYards: 0 };
     const off = offenseFormation(play.form, bx, losZ);
@@ -116,6 +118,7 @@ export class PlaySim {
         settled: false, attempted: false, attack: false, breakAt: Infinity, assign: null, tackleCd: 0,
         noEngage: {}, rushSide: 0, blockTarget: null, settleX: 0, reactAt: 0, jam: 0,
         rushing: false, decided: false, celebrate: false, faceLock: false, reach: false, isBlocker: false, cut: false, holeX: null, holeT: -1,
+        goUpUntil: 0, swimCd: 0, humanPush: false, humanBack: false,
       });
       p.anim.pose = spot.stance || 'idle';
       p.anim.t = 0;
@@ -385,15 +388,24 @@ export class PlaySim {
 
   // ---------------------------------------------------------------- update
   // ctrl: { mx, mz (world dir), sprint, lookYaw, look:{x,z} }
-  update(dt, ctrl) {
+  // Which players humans control this play (keys like 'QB', 'X', 'MLB'). Everyone else is AI.
+  setHumans(keys) {
+    this.humans = {};
+    for (const k of keys) if (k && this.by[k]) this.humans[k] = true;
+  }
+  isHuman(p) { return !!(this.humans && this.humans[p.key]); }
+
+  // ctrls: { [playerKey]: { mx, mz, sprint, f, lookYaw, look } } for the human-controlled players
+  update(dt, ctrls = {}) {
     if (this.phase === 'idle') return;
     this.t += dt;
-    if (ctrl && ctrl.look && isFinite(ctrl.look.x) && isFinite(ctrl.look.z)) {
-      this.lookPoint.x = lerp(this.lookPoint.x, ctrl.look.x, clamp(dt * 2.2, 0, 1));
-      this.lookPoint.z = lerp(this.lookPoint.z, ctrl.look.z, clamp(dt * 2.2, 0, 1));
+    const qbCtrl = this.isHuman(this.qb) ? ctrls.QB : null;
+    if (qbCtrl && qbCtrl.look && isFinite(qbCtrl.look.x) && isFinite(qbCtrl.look.z)) {
+      this.lookPoint.x = lerp(this.lookPoint.x, qbCtrl.look.x, clamp(dt * 2.2, 0, 1));
+      this.lookPoint.z = lerp(this.lookPoint.z, qbCtrl.look.z, clamp(dt * 2.2, 0, 1));
     }
     if (this.phase === 'pre') {
-      this.updateQB(dt, ctrl, true);
+      for (const k in this.humans) if (ctrls[k]) this.updateHuman(this.by[k], dt, ctrls[k], true);
       this.updateBall(dt);
       return;
     }
@@ -402,17 +414,19 @@ export class PlaySim {
       p.hist.push({ t: this.t, x: p.x, z: p.z, vx: p.vx, vz: p.vz });
       if (p.hist.length > 90) p.hist.shift();
     }
-    this.updateQB(dt, ctrl, false);
+    for (const k in this.humans) this.updateHuman(this.by[k], dt, ctrls[k], false);
     if (this.phase === 'live') {
-      for (const p of this.offense) if (p !== this.qb) this.offenseAI(p, dt);
-      for (const d of this.defense) this.defenseAI(d, dt);
+      if (!this.isHuman(this.qb)) this.qbAI(dt);
+      this.humanHandoff();
+      for (const p of this.offense) if (p !== this.qb && !this.isHuman(p)) this.offenseAI(p, dt);
+      for (const d of this.defense) if (!this.isHuman(d)) this.defenseAI(d, dt);
       this.updateBlocks(dt);
     } else {
-      for (const p of this.all) if (p !== this.qb) this.postPlayAI(p, dt);
+      for (const p of this.all) if (!this.isHuman(p)) this.postPlayAI(p, dt);
     }
-    // integrate
+    // integrate (humans move themselves; engaged pairs are placed by the block)
     for (const p of this.all) {
-      if (p === this.qb || p.engaged) continue;
+      if (this.isHuman(p) || p.engaged) continue;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
     }
@@ -438,18 +452,19 @@ export class PlaySim {
       }
       // non-moving players face their facing target
       if (p.speed > 0.5 && !p.engaged && !p.faceLock) p.face = p.heading;
+      if (this.t < (p.goUpUntil || 0) && !p.down && !p.engaged) p.anim.pose = 'reach';
       animatePlayer(p, dt);
+      p.model.visible = p.key !== this.fpKey;
     }
-    this.qb.model.visible = this.showQB;
     // ball mesh
     const b = this.ball;
     if (b.state === 'held' && this.carrier && this.carrier !== this.qb) {
       handWorldPos(this.carrier, this.ballMesh.position);
       this.ballMesh.rotation.set(-0.4, this.carrier.model.rotation.y, 0);
-      this.ballMesh.visible = true;
+      this.ballMesh.visible = this.carrier.key !== this.fpKey;
     } else if (b.state === 'held' && this.carrier === this.qb) {
-      this.ballMesh.visible = this.showQB;
-      if (this.showQB) handWorldPos(this.qb, this.ballMesh.position);
+      this.ballMesh.visible = this.fpKey !== 'QB';
+      if (this.ballMesh.visible) handWorldPos(this.qb, this.ballMesh.position);
     } else if (b.state === 'snap') {
       this.ballMesh.visible = this.play.form !== 'under';
       this.ballMesh.position.copy(b.pos);
@@ -471,35 +486,162 @@ export class PlaySim {
   }
 
   // ---------------------------------------------------------------- QB (user)
-  updateQB(dt, ctrl, pre) {
-    const qb = this.qb;
-    if (ctrl) {
-      qb.face = (ctrl.lookYaw || 0) + Math.PI;
-    }
-    if (pre || !ctrl || qb.down || this.phase === 'dead') {
-      // decelerate
-      qb.vx *= Math.max(0, 1 - dt * 10);
-      qb.vz *= Math.max(0, 1 - dt * 10);
-      if (!pre) { qb.x += qb.vx * dt; qb.z += qb.vz * dt; }
-      qb.speed = Math.hypot(qb.vx, qb.vz);
+  // A human-controlled player of any position: WASD relative to where they look, Shift to sprint.
+  updateHuman(p, dt, ctrl, pre) {
+    if (!p) return;
+    p.faceLock = true;
+    if (ctrl) p.face = (ctrl.lookYaw || 0) + Math.PI;
+    p.humanPush = !!(ctrl && ctrl.f > 0);
+    p.humanBack = !!(ctrl && ctrl.f < 0);
+    if (p.engaged) return;                     // the block moves us; W/S steer it (updateBlocks)
+    if (pre || !ctrl || p.down || this.phase === 'dead') {
+      p.vx *= Math.max(0, 1 - dt * 10);
+      p.vz *= Math.max(0, 1 - dt * 10);
+      if (!pre) { p.x += p.vx * dt; p.z += p.vz * dt; }
+      p.speed = Math.hypot(p.vx, p.vz);
       return;
     }
-    const sprint = ctrl.sprint;
-    const top = sprint ? qb.maxSpeed : 5.0;
+    const isQB = p === this.qb;
+    const top = ctrl.sprint ? p.maxSpeed : isQB ? 5.0 : p.maxSpeed * 0.72;
     let tvx = ctrl.mx * top, tvz = ctrl.mz * top;
-    const ax = tvx - qb.vx, az = tvz - qb.vz, a = Math.hypot(ax, az);
+    if (this.t < p.stunUntil) { tvx *= 0.3; tvz *= 0.3; }
+    const ax = tvx - p.vx, az = tvz - p.vz, a = Math.hypot(ax, az);
     const maxA = (a > 0 && Math.hypot(tvx, tvz) < 0.1 ? 22 : 13) * dt;
-    if (a > maxA) { qb.vx += ax / a * maxA; qb.vz += az / a * maxA; } else { qb.vx = tvx; qb.vz = tvz; }
-    qb.x += qb.vx * dt;
-    qb.z += qb.vz * dt;
-    qb.speed = Math.hypot(qb.vx, qb.vz);
-    if (qb.speed > 0.2) qb.heading = Math.atan2(qb.vx, qb.vz);
-    // crossing the line makes the QB a runner (no more passing)
+    if (a > maxA) { p.vx += ax / a * maxA; p.vz += az / a * maxA; } else { p.vx = tvx; p.vz = tvz; }
+    p.x += p.vx * dt;
+    p.z += p.vz * dt;
+    p.speed = Math.hypot(p.vx, p.vz);
+    if (p.speed > 0.2) p.heading = Math.atan2(p.vx, p.vz);
+    if (isQB) this.checkQBRunner();
+    if (this.phase !== 'live') return;
+    // assisted blocking: run into a defender to lock onto him
+    if (p.team === 'off' && !isQB && p !== this.carrier) {
+      const c = this.carrier;
+      const type = c && c !== this.qb ? 'run' : this.play.run ? 'drive' : 'pass';
+      for (const d of this.defense) {
+        if (d.engaged || d.down) continue;
+        if (dist(d.x, d.z, p.x, p.z) < 1.05 && !(d.noEngage[p.key] > this.t)) { this.engage(p, d, type); break; }
+      }
+    }
+    // a human defender who crosses the line is a rusher, so blockers pick him up
+    if (p.team === 'def' && p.z > this.z0 + 0.3) p.rushing = true;
+  }
+
+  checkQBRunner() {
+    const qb = this.qb;
     if (this.carrier === qb && !this.qbRunner && qb.z < this.z0 - 0.6) {
       this.qbRunner = true;
       for (const d of this.defense) d.breakAt = Math.min(d.breakAt, this.t + this.diff.reaction + 0.15);
       this.emit({ type: 'scramble' });
     }
+  }
+
+  // Click / tap from a human: swim move when blocked as a rusher, otherwise "go up" for the ball.
+  humanAct(key) {
+    const p = this.by[key];
+    if (!p || this.phase !== 'live') return;
+    const pair = p.engaged;
+    if (pair && pair.r === p) {
+      if (this.t < (p.swimCd || 0)) return;
+      p.swimCd = this.t + 0.9;
+      pair.meter += 1.1 * clamp(p.rush / Math.max(0.3, pair.b.block), 0.5, 1.6);
+      this.emit({ type: 'swim', who: key });
+      return;
+    }
+    p.goUpUntil = this.t + 0.6;
+  }
+
+  // A human running back takes the handoff by getting to the QB.
+  humanHandoff() {
+    const run = this.play.run;
+    if (!run || run.type === 'qb' || this.handedOff || this.carrier !== this.qb || this.t < 0.25) return;
+    const rb = this.by.RB;
+    if (this.isHuman(rb) && dist(rb.x, rb.z, this.qb.x, this.qb.z) < 1.35) this.handoff(rb);
+  }
+
+  // ---------------------------------------------------------------- computer QB
+  qbAI(dt) {
+    const qb = this.qb, play = this.play;
+    qb.faceLock = false;
+    if (qb.down) { steer(qb, 0, 0, 0, dt); return; }
+    const holding = this.carrier === qb && this.ball.state === 'held';
+    if (!holding) { this.moveTo(qb, qb.x, qb.z, dt, 0.3); return; }       // after the throw / handoff
+    if (play.special) { steer(qb, 0, 0, 0, dt); return; }
+    if (play.run) {
+      // QB runs go after a beat; on handoffs, keep it and run only if the back never arrives
+      const waited = this.t > (play.run.type === 'qb' ? (play.form === 'under' ? 0.3 : 0.9) : 2.4);
+      if (waited) { this.runWithBall(qb, dt); this.checkQBRunner(); } else steer(qb, 0, 0, 0, dt);
+      return;
+    }
+    if (this.qbRunner || (this.qbRead && this.qbRead.scramble)) { this.runWithBall(qb, dt); this.checkQBRunner(); return; }
+    if (!this.qbRead) {
+      this.qbRead = {
+        drop: this.z0 + (play.form === 'under' ? 7 : 6.5),
+        ready: (play.sub === 'quick' ? 0.55 : play.sub === 'deep' ? 1.5 : 1.0) + (play.pa ? 0.6 : 0) + (play.form === 'under' ? 0.3 : 0),
+        idx: 0, nextLook: 0, scramble: false,
+      };
+    }
+    const R = this.qbRead;
+    let press = Infinity;
+    for (const d of this.defense) if (!d.engaged && !d.down) press = Math.min(press, dist(d.x, d.z, qb.x, qb.z));
+    // drop back, then hang in the pocket (slide a step away from pressure)
+    if (qb.z < R.drop - 0.3 && this.t < 2.5) this.moveTo(qb, this.bx, R.drop, dt, 0.7, 0.4);
+    else steer(qb, 0, 0, 0, dt);
+    const recs = this.receivers();
+    if (!recs.length) { if (this.t > 3) this.throwAway(); return; }
+    if (this.t > R.nextLook) { R.idx++; R.nextLook = this.t + 0.7; }
+    const look = recs[R.idx % recs.length];
+    this.lookPoint.x = lerp(this.lookPoint.x, look.x, clamp(dt * 3, 0, 1));
+    this.lookPoint.z = lerp(this.lookPoint.z, look.z, clamp(dt * 3, 0, 1));
+    qb.face = Math.atan2(look.x - qb.x, look.z - qb.z);
+    qb.faceLock = true;
+    if (this.t < R.ready) return;
+    const need = lerp(3.0, 1.4, clamp((this.t - R.ready) / 2.6, 0, 1)) - (press < 2.5 ? 0.7 : 0);
+    let best = null, bs = -9;
+    for (const r of recs) {
+      const sep = this.separation(r);
+      const far = dist(r.x, r.z, qb.x, qb.z);
+      const downfield = this.z0 - r.z;            // yards past the line
+      // a human receiver gets looked at first, but only once they've actually gotten open downfield
+      const humanBonus = this.isHuman(r) && sep > 1.8 && (downfield > 3 || r.key === 'RB') ? 0.8 : 0;
+      const sc = sep + humanBonus - (far > 45 ? 1 : 0) - (r.z > qb.z ? 2 : 0) - (downfield < 1 && r.key !== 'RB' ? 1.5 : 0);
+      if (sc > bs) { bs = sc; best = r; }
+    }
+    if (best && bs >= need) { this.aiThrow(best); return; }
+    if (press < 1.4 && Math.random() < dt * 2.5) {
+      if (this.t > 2.6 && Math.random() < 0.45) this.throwAway();
+      else R.scramble = true;
+    }
+    if (this.t > 5.5) this.throwAway();
+  }
+
+  // Lead the receiver: solve for the release angle at a sensible power, then throw.
+  aiThrow(r) {
+    const qb = this.qb;
+    let tx = r.x, tz = r.z, p = 0.6;
+    for (let i = 0; i < 3; i++) {
+      const d = dist(tx, tz, qb.x, qb.z);
+      p = clamp(0.42 + d / 75, 0.45, 1);
+      const T = d / (throwSpeed(p) * 0.93);
+      tx = r.x + r.vx * T; tz = r.z + r.vz * T;
+    }
+    this.throwToward(tx, tz, p);
+  }
+  throwAway() {
+    const qb = this.qb, side = Math.sign(qb.x) || 1;
+    this.throwToward(side * (HW + 7), qb.z - 12, 0.9);
+  }
+  throwToward(tx, tz, p) {
+    const qb = this.qb, d = Math.max(1, dist(tx, tz, qb.x, qb.z));
+    let v = throwSpeed(p);
+    const dy = PHYS.catchHeight - 1.93;
+    let disc = v ** 4 - G * (G * d * d + 2 * dy * v * v);
+    if (disc < 0) { p = 1; v = throwSpeed(1); disc = v ** 4 - G * (G * d * d + 2 * dy * v * v); }
+    const pitch = disc < 0 ? Math.PI / 4 : Math.atan((v * v - Math.sqrt(disc)) / (G * d));
+    const yaw = Math.atan2(tx - qb.x, tz - qb.z);
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const from = new THREE.Vector3(qb.x, 1.93, qb.z).addScaledVector(dir, 0.5);
+    this.throwBall(from, dir, p);
   }
 
   // ---------------------------------------------------------------- AI helpers
@@ -704,8 +846,10 @@ export class PlaySim {
       const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
       pair.noise = clamp(pair.noise + rand(-1, 1) * dt * 1.2, -0.35, 0.35);
       const helpers = pair.helpers.length;
-      const bp = b.block * (1 + helpers * 0.7) * (pair.type === 'drive' ? 1.3 : 1);
-      const rp = r.rush * this.diff.rush * (pair.type === 'pass' ? 1 : 0.8);
+      // humans steer their block: W drives harder, S lets go
+      if (this.isHuman(b) && b.humanBack && pair.t > 0.2) { this.release(pair, false); continue; }
+      const bp = b.block * (1 + helpers * 0.7) * (pair.type === 'drive' ? 1.3 : 1) * (this.isHuman(b) ? (b.humanPush ? 1.35 : 0.95) : 1);
+      const rp = r.rush * (this.isHuman(r) ? (r.humanPush ? 1.2 : 0.9) : this.diff.rush) * (pair.type === 'pass' ? 1 : 0.8);
       const push = rp * (1 + pair.noise) - bp;
       const v = clamp(push * 1.8, -0.7, 1.7);
       // shed meter
@@ -1014,9 +1158,11 @@ export class PlaySim {
     for (const p of this.all) {
       if (p === this.qb || p.down || p.attempted) continue;
       const h = Math.hypot(b.pos.x - p.x, b.pos.z - p.z);
-      const reachH = p.attack ? 1.15 : 0.85;
+      // humans get a generous catch radius (assisted), bigger still if they clicked to go up for it
+      const human = this.isHuman(p), up = human && this.t < p.goUpUntil;
+      const reachH = human ? 1.25 + (up ? 0.35 : 0) : p.attack ? 1.15 : 0.85;
       if (h > reachH) continue;
-      const maxY = p.attack ? 3.0 : 2.6;
+      const maxY = human ? 2.9 + (up ? 0.45 : 0) : p.attack ? 3.0 : 2.6;
       if (b.pos.y < 0.25 || b.pos.y > maxY) continue;
       cands.push({ p, h });
     }
@@ -1034,6 +1180,7 @@ export class PlaySim {
         }
         let pc = 0.42 + p.hands * 0.55 - contest * 0.42 - Math.max(0, speed - 24) * 0.025 - (h / 1.15) * 0.1;
         if (b.pos.y > 2.5) pc -= 0.12;
+        if (this.isHuman(p) && this.t < p.goUpUntil) pc += 0.12;
         pc = clamp(pc, 0.12, 0.97);
         if (Math.random() < pc) { this.catchBy(p); return; }
         this.deflect(p, contest > 0.3 ? 'broken up' : 'dropped');
@@ -1042,9 +1189,11 @@ export class PlaySim {
       } else {
         const intended = this.throwInfo.intended;
         const ahead = intended ? dist(intended.x, intended.z, b.pos.x, b.pos.z) > h + 0.3 : true;
-        let pi = (ahead ? 0.2 : 0.05) * this.diff.ballSkill * (0.6 + p.hands * 0.6);
+        const human = this.isHuman(p), up = human && this.t < p.goUpUntil;
+        // a human defender isn't scaled by difficulty; clicking to play the ball helps a lot
+        let pi = (ahead ? 0.2 : human ? 0.08 : 0.05) * (human ? (up ? 1.8 : 1) : this.diff.ballSkill) * (0.6 + p.hands * 0.6);
         if (Math.random() < pi) { this.interceptBy(p); return; }
-        const pd = ahead ? 0.6 : 0.4;
+        const pd = (ahead ? 0.6 : 0.4) + (up ? 0.2 : 0);
         if (Math.random() < pd) { this.deflect(p, 'broken up'); this.emit({ type: 'breakup', who: p.key }); return; }
       }
     }
@@ -1221,7 +1370,8 @@ export class PlaySim {
     const B = [+m.position.x.toFixed(2), +m.position.y.toFixed(2), +m.position.z.toFixed(2),
       +m.quaternion.x.toFixed(3), +m.quaternion.y.toFixed(3), +m.quaternion.z.toFixed(3), +m.quaternion.w.toFixed(3), m.visible ? 1 : 0];
     return { P, B, ph: this.phase, bs: this.ball.state, ct: this.canThrow() ? 1 : 0, qr: this.qbRunner ? 1 : 0,
-      cq: this.carrier === this.qb ? 1 : 0, kneel: this.result && this.result.kneel ? 1 : 0 };
+      cq: this.carrier === this.qb ? 1 : 0, kneel: this.result && this.result.kneel ? 1 : 0,
+      ti: this.ball.state === 'air' && this.throwInfo ? [+this.throwInfo.x.toFixed(1), +this.throwInfo.z.toFixed(1)] : null };
   }
 
   // Guest side: take the host's snapshot as the target state.
@@ -1232,6 +1382,7 @@ export class PlaySim {
     this.qbRunner = !!n.qr;
     this.netCanThrow = !!n.ct;
     this.netCarrierQB = !!n.cq;
+    this.netLanding = n.ti;
     this.result = n.kneel ? { kneel: true } : null;
     for (let i = 0; i < this.all.length; i++) {
       const p = this.all[i], o = i * 7;
@@ -1255,12 +1406,13 @@ export class PlaySim {
       p.x += (p.tx - p.x) * k;
       p.z += (p.tz - p.z) * k;
       animatePlayer(p, dt);
+      p.model.visible = p.key !== this.fpKey;
     }
-    this.qb.model.visible = this.showQB;
     const B = n.B, m = this.ballMesh;
     m.position.lerp(new THREE.Vector3(B[0], B[1], B[2]), Math.min(1, dt * 25));
     m.quaternion.set(B[3], B[4], B[5], B[6]);
-    m.visible = !!B[7] && (this.showQB || !n.cq);
+    m.visible = !!B[7] && !(n.cq && this.fpKey === 'QB');
+    if (n.cq && this.fpKey !== 'QB') { handWorldPos(this.qb, m.position); m.visible = true; }
   }
 
   // Replay playback: draw the play from two recorded snapshots (see netState), blended by f.
@@ -1274,8 +1426,8 @@ export class PlaySim {
       p.anim.pose = POSES[a.P[o + 5]] || 'idle';
       p.anim.fallDir = a.P[o + 6];
       animatePlayer(p, dt);
+      p.model.visible = true;
     }
-    this.qb.model.visible = true;
     const m = this.ballMesh;
     if (a.cq) {                       // QB had it: put it in his hand (it was hidden in first person)
       handWorldPos(this.qb, m.position);

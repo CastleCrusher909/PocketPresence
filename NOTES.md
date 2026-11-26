@@ -13,6 +13,18 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Zone defenders read the QB's eyes** (look direction) and bite on pump fakes and play action. This is the main reason first person matters for gameplay.
 - Runs: the QB hands off automatically and you watch from your eyes. QB Sneak / QB Draw you carry yourself.
 
+## Any position (positions branch, 2026-11-26)
+
+- **Playable:** offense QB, RB, WR (X, Z, slot), OL (LT/LG/C/RG/RT); TE left out on purpose (James: "basically a WR"). Defense: all 11 (LE, LDT, RDT, RE, WILL, MIKE, SAM, LCB, RCB, FS, SS), each starting in its own alignment.
+- **Each play = an offensive call (play + position) and a defensive call (coverage + position)** (`call`, `toPlaycall` → `checkCalls` → `beginPresnap`). Humans call on the play-call screen ("YOU PLAY" chips, `[`/`]` to cycle); computer sides call instantly (`cpuOffenseCall` by down & distance, kicks on 4th; AI coverage).
+- **Defensive call screen** (James's pick: you choose): Man (Cover 1, Robber, 2 Man), Zone (Cover 2, Cover 3), Blitz (Cover 0, Fire Zone).
+- **Controls are assisted** (James's pick): WR/RB run anywhere, bigger catch radius, click = go up for the ball; human RB takes the handoff by reaching the QB. OL lock onto a defender they run into, hold W to drive, S to let go. D-line click = swim move (big boost to shedding), W = bull rush. LB/DB tackle on contact, click near the ball = swat/pick chance up. Non-QBs see a ring where a thrown ball will land.
+- **Computer QB** (`qbAI`): drops back (7 under center, 6.5 gun), cycles reads every 0.7 s (zone defenders read his eyes too), throws when someone is open enough (threshold drops over time and under pressure), leads the receiver (`aiThrow`), throws it away or scrambles under pressure. A human receiver gets a small preference only once open ≥3 yds downfield (an earlier version threw to a receiver loafing at the line).
+- **Single player:** menu option "Opponent drives: Play them on defense / Simulate them" (`settings.oppDrives`, James: decide before the game). Playing them means the computer's offense snaps on its own; Space = "ready" snaps it sooner.
+- **Multiplayer:** each play the team with the ball's human picks an offensive position and the other picks a defensive one; both are human-controlled in the same play (`sim.setHumans`). Guest sends `pick`/`dpick` (with position), `in` (+`f` for blocking), `act` (click). No more spectating, except replays.
+- Sim: `updateHuman` (any position), `humanAct`, `humanHandoff`, `qbAI`/`aiThrow`/`throwAway`, `sim.fpKey` hides only your own model (replaces `showQB`).
+- Not yet: human TE; a "receiver tags" style help for non-QBs; tuning from real play (block/shed balance, human catch radius).
+
 ## Multiplayer (QB vs QB, merged to main 2026-11-26)
 
 - **Mode (James's pick):** each player is the QB of their own team. Host = Harbor Hawks, guest = Prairie Blaze. Possessions alternate for real (no simulated opponent drive); when it's not your drive you watch from a broadcast camera above/behind the offense (`spectatorCam`).
@@ -68,7 +80,7 @@ Tokens live at the top of `css/style.css`. Rules:
 ## To-do (James's list, 2026-11-26)
 
 - **Big:** ~~play vs friends~~ (done; next: dedicated server for reliability); ~~replays after big plays~~ (done).
-- **Eventually:** other positions (play as any position in first person); find a website to host it.
+- **Eventually:** ~~other positions~~ (done, `positions` branch); find a website to host it.
 
 ## Not done yet / ideas
 
@@ -88,3 +100,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Multiplayer (QB vs QB) on the `multiplayer` branch: room codes via PeerJS, host-authoritative sim, real alternating possessions, broadcast spectator camera, uniform swap + field flip. Tested host+guest in two browser tabs (connect, play call, snap, throw, punt/possession change, disconnect). Not yet tested between two computers.
 - 2026-11-26: Instant replays after big plays (high + low slow-mo sideline angle, skippable, on/off setting), also in multiplayer. Fixed the REPLAY tag's slide-in clipping it off-screen. Restored the UI design system heading that the multiplayer notes edit had dropped.
 - 2026-11-26: Online replays only skip once both players press Space.
+- 2026-11-26: Play any position (QB/RB/WR/OL, all 11 on defense), switchable every play; computer QB; defensive play calls; single player can play the opponent's drives on defense; multiplayer has one player on each side every play.

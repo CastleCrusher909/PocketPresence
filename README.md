@@ -10,9 +10,13 @@ python3 serve.py
 
 Then open http://localhost:8137 (needs internet the first time for Three.js from the jsDelivr CDN and the Google font).
 
+## Positions
+
+Before each play, pick your position on the play-call screen ("YOU PLAY", or `[` / `]`). On offense: QB, RB, receivers or any offensive lineman (a computer QB runs the play if you're not him). On defense you call the coverage, then play any of the 11. In single player, choose on the menu whether to play the opponent's drives on defense or simulate them.
+
 ## Play a friend
 
-Click **PLAY A FRIEND** on the menu. One player clicks **CREATE GAME** and shares the 4-letter code; the other types it into **JOIN**. Both need internet (the connection is peer-to-peer, set up through PeerJS's free service). The host plays the Harbor Hawks and the guest the Prairie Blaze; when it's not your drive you watch from a broadcast camera.
+Click **PLAY A FRIEND** on the menu. One player clicks **CREATE GAME** and shares the 4-letter code; the other types it into **JOIN**. Both need internet (the connection is peer-to-peer, set up through PeerJS's free service). The host plays the Harbor Hawks and the guest the Prairie Blaze. Every play, whoever has the ball picks an offensive position and the other player picks a defensive one, so you're always playing against each other.
 
 ## Controls
 

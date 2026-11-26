@@ -373,3 +373,12 @@ body.paused #playcall, body.paused #tags, body.paused #crosshair, body.paused #p
 .rp-skip { margin-left: 8px; font: 600 13px/1 var(--body); color: var(--text-2); }
 @keyframes rpBlink { to { visibility: hidden; } }
 body.replaying #vignette { box-shadow: inset 0 0 220px rgba(0,0,0,.65); }
+
+/* ---------- position picker ---------- */
+.ppos-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-top: 2px; }
+.ppos-label { font: 800 13px/1 var(--display); letter-spacing: .14em; color: var(--text-3); margin-right: 4px; }
+.ppos { height: 28px; min-width: 44px; padding: 0 9px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-1); cursor: pointer;
+  font: 800 14px/1 var(--display); letter-spacing: .06em; color: var(--text-2); transition: background var(--t), color var(--t), border-color var(--t); }
+.ppos:hover { color: var(--text); border-color: var(--text-3); }
+.ppos.sel { background: var(--text); color: var(--gold-ink); border-color: var(--text); }
+.pc-badge.def { background: var(--away); box-shadow: inset 0 -3px 0 rgba(255,255,255,.85); font-size: 15px; }
