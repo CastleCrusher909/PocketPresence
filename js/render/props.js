@@ -258,9 +258,9 @@ export class Markers {
     this.aim.position.set(x, 0.05, z);
     for (const k of ['ring', 'fill', 'tick', 'pulse', 'beacon', 'reticle']) this.aimMats[k].color.set(color);
     this.aimSpot.scale.setScalar(scale);
-    // the upright target only matters on longer throws: hidden up close (where it would sit on
-    // the crosshair), fading in from ~8 to ~16 yds, and sized to stay a similar size on screen
-    const k = Math.min(1, Math.max(0, (dist - 8) / 8));
+    // the upright target is for deep throws only, where the flat ring is seen almost edge-on:
+    // hidden under ~18 yds, fading in to full by ~28 yds, sized to stay similar on screen
+    const k = Math.min(1, Math.max(0, (dist - 18) / 10));
     const fade = k * k * (3 - 2 * k);
     this.aimReticle.visible = this.aimBeacon.visible = fade > 0.01;
     this.aimMats.reticle.opacity = fade;
