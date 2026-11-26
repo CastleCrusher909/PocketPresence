@@ -86,10 +86,30 @@ const isMP = () => mp.role !== 'solo';
 const OFF_POSITIONS = [['QB', 'QB'], ['RB', 'RB'], ['X', 'WR X'], ['Z', 'WR Z'], ['H', 'SLOT'], ['LT', 'LT'], ['LG', 'LG'], ['C', 'C'], ['RG', 'RG'], ['RT', 'RT']];
 const DEF_POSITIONS = [['DE_L', 'LE'], ['DT_L', 'LDT'], ['DT_R', 'RDT'], ['DE_R', 'RE'], ['WLB', 'WILL'], ['MLB', 'MIKE'], ['SLB', 'SAM'], ['CB_L', 'LCB'], ['CB_R', 'RCB'], ['FS', 'FS'], ['SS', 'SS']];
 const posLabel = (key) => ([...OFF_POSITIONS, ...DEF_POSITIONS].find((p) => p[0] === key) || [key, key])[1];
-const posPick = { off: 'QB', def: 'MLB' };       // what the local player plays on each side
+const posPick = { off: 'QB', def: 'MLB' };       // what the local player plays on each side (chosen on the menu)
+const POS_NAMES = {
+  QB: 'Quarterback', RB: 'Running back', X: 'Wide receiver (X)', Z: 'Wide receiver (Z)', H: 'Slot receiver',
+  LT: 'Left tackle', LG: 'Left guard', C: 'Center', RG: 'Right guard', RT: 'Right tackle',
+  DE_L: 'Left end', DT_L: 'Left defensive tackle', DT_R: 'Right defensive tackle', DE_R: 'Right end',
+  WLB: 'Will linebacker', MLB: 'Mike linebacker', SLB: 'Sam linebacker', CB_L: 'Left cornerback', CB_R: 'Right cornerback', FS: 'Free safety', SS: 'Strong safety',
+};
 let call = { off: null, def: null };             // this play's calls: offense {play, pos}, defense {cov, pos}
 let callSide = 'off';                            // which call screen the local player is looking at
 let cpuSnapAt = Infinity;
+// position menus: start menu (before kickoff / joining) and pause settings (mid-game)
+for (const sel of document.querySelectorAll('select.pos-select')) {
+  const list = sel.dataset.side === 'def' ? DEF_POSITIONS : OFF_POSITIONS;
+  sel.innerHTML = list.map(([k]) => `<option value="${k}">${POS_NAMES[k]}</option>`).join('');
+  sel.value = posPick[sel.dataset.side];
+  sel.addEventListener('change', () => {
+    posPick[sel.dataset.side] = sel.value;
+    for (const other of document.querySelectorAll(`select.pos-select[data-side="${sel.dataset.side}"]`)) other.value = sel.value;
+  });
+}
+function readMenuPositions() {
+  posPick.off = document.getElementById('optPosOff').value;
+  posPick.def = document.getElementById('optPosDef').value;
+}
 // which side the local player is on this play
 const localSide = () => (!game || game.off === mp.myTeam ? 'off' : 'def');
 const localKey = () => posPick[localSide()];
@@ -157,6 +177,8 @@ function syncPauseUI() {
   pTags.checked = showTags;
   pRoutes.checked = showRoutes;
   pReplays.checked = settings.replays !== false;
+  document.getElementById('pPosOff').value = posPick.off;
+  document.getElementById('pPosDef').value = posPick.def;
 }
 
 function startGame() {
@@ -164,7 +186,7 @@ function startGame() {
   settings.quarterMinutes = +document.getElementById('optQuarter').value;
   settings.difficulty = document.getElementById('optDiff').value;
   settings.sensitivity = +document.getElementById('optSens').value;
-  settings.oppDrives = document.getElementById('optOpp').value;
+  readMenuPositions();
   sim.diff = DIFFICULTY[settings.difficulty];
   game = new Game(settings);
   pcCat = 1; pcSub = [0, 0, 0, 0];
@@ -337,20 +359,12 @@ function currentMenu() {
 }
 function renderPlaycall() {
   const m = currentMenu();
-  const list = callSide === 'def' ? DEF_POSITIONS : OFF_POSITIONS;
   hud.showPlaycall({
     cats: m.cats, cat: m.def ? 0 : pcCat, sub: m.def ? dcSub : pcSub[pcCat], game, plays: m.plays, items: m.items, onPick: pickPlay,
     onCat: (i) => { if (!m.def) { pcCat = i; renderPlaycall(); } },
     onSub: (i) => { if (m.def) dcSub = i; else pcSub[pcCat] = i; renderPlaycall(); },
-    positions: { list, sel: posPick[callSide], onPick: (k) => { posPick[callSide] = k; renderPlaycall(); } },
     title: callSide === 'def' ? `DEFENSE · ${game.downText()} · ${game.spotText()}` : null,
   });
-}
-function cyclePosition(dir) {
-  const list = callSide === 'def' ? DEF_POSITIONS : OFF_POSITIONS;
-  const i = list.findIndex((p) => p[0] === posPick[callSide]);
-  posPick[callSide] = list[(i + dir + list.length) % list.length][0];
-  renderPlaycall();
 }
 
 // local offense picks a play
@@ -482,9 +496,23 @@ function mpSwitch(start, pre = '') {
   outcomeVisuals({ headline: `${TEAMS[game.off].abbr} BALL`, sub: `${pre ? pre + ' · ' : ''}${TEAMS[game.off].name} take over at their ${Math.round(start)}` }, 2.2);
   afterEvent(toPlaycall);
 }
-const liveDrives = () => isMP() || settings.oppDrives === 'play';
-function runOppDrive(start, pre = '') {
-  if (liveDrives()) return mpSwitch(start, pre);
+// Single player: every time the other team gets the ball, ask whether to play their drive on defense or simulate it.
+function runOppDrive(start, pre = '', asked = false) {
+  if (isMP()) return mpSwitch(start, pre);
+  if (!asked) {
+    state = 'modal';
+    input.unlock();
+    hud.modal({
+      kicker: `${TEAMS.away.name.toUpperCase()} BALL${pre ? ' · ' + pre.toUpperCase() : ''}`,
+      title: 'DEFENSE',
+      body: `${TEAMS.away.name} take over at their ${Math.round(start)}. Play their drive on defense (as your ${POS_NAMES[posPick.def].toLowerCase()}), or simulate it?` + scoreHTML(),
+      actions: [
+        { label: 'PLAY DEFENSE', key: '1', run: () => { hud.hideModal(); mpSwitch(start, pre); } },
+        { label: 'SIMULATE DRIVE', key: '2', run: () => { hud.hideModal(); runOppDrive(start, pre, true); } },
+      ],
+    });
+    return;
+  }
   state = 'modal';
   input.unlock();
   const r = game.simulateOpponentDrive(start);
@@ -517,7 +545,7 @@ function afterEvent(next) {
     showModal({
       kicker: 'HALFTIME', title: `${TEAMS.home.abbr} ${game.score.home} – ${TEAMS.away.abbr} ${game.score.away}`,
       body: statLine() + `<div style="margin-top:8px;color:#a9b3c4">${TEAMS.away.name} receive the second-half kickoff.</div>`,
-      actions: [{ label: 'START 2ND HALF', key: 'Enter', run: () => { hideModal(); if (liveDrives()) game.off = 'home'; runOppDrive(25, 'Second-half kickoff, touchback'); } }],
+      actions: [{ label: 'START 2ND HALF', key: 'Enter', run: () => { hideModal(); game.off = 'home'; runOppDrive(25, 'Second-half kickoff, touchback'); } }],
     });
     return;
   }
@@ -593,7 +621,6 @@ input.on('key', (code) => {
   }
   if (state === 'playcall' && hud.playcallOpen()) {
     const nCats = PLAY_CATEGORIES.length;
-    if (code === 'BracketLeft' || code === 'BracketRight') { cyclePosition(code === 'BracketRight' ? 1 : -1); return; }
     if (callSide === 'def' && (code === 'KeyA' || code === 'KeyD')) { dcSub = (dcSub + (code === 'KeyD' ? 1 : -1) + 3) % 3; renderPlaycall(); return; }
     if (callSide === 'def' && (code === 'KeyQ' || code === 'KeyE')) return;
     if (code === 'KeyQ' || code === 'KeyE') {
@@ -1264,6 +1291,7 @@ document.getElementById('btnJoin').addEventListener('click', async () => {
   const code = document.getElementById('mpCodeIn').value.trim().toUpperCase();
   if (code.length !== 4) { setMpStatus('mpJoinStatus', 'Enter the 4-character code from your friend.'); return; }
   setMpStatus('mpJoinStatus', 'Connecting…');
+  readMenuPositions();
   try {
     const link = await joinRoom(code);
     mp.role = 'guest'; mp.link = link; mp.myTeam = 'away';

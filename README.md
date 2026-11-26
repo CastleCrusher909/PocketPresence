@@ -12,7 +12,7 @@ Then open http://localhost:8137 (needs internet the first time for Three.js from
 
 ## Positions
 
-Before each play, pick your position on the play-call screen ("YOU PLAY", or `[` / `]`). On offense: QB, RB, receivers or any offensive lineman (a computer QB runs the play if you're not him). On defense you call the coverage, then play any of the 11. In single player, choose on the menu whether to play the opponent's drives on defense or simulate them.
+Pick your offense and defense positions on the start menu (change them any time in the pause menu). On offense: QB, RB, receivers or any offensive lineman (a computer QB runs the play if you're not him, and looks for you first). On defense you call the coverage and play your chosen spot. In single player, each time the other team gets the ball you choose to play their drive on defense or simulate it.
 
 ## Play a friend
 

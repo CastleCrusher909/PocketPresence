@@ -43,7 +43,6 @@ export const DEFAULT_SETTINGS = {
   showTags: true,
   sound: true,
   replays: true,
-  oppDrives: 'play',   // single player: 'play' the opponent's drives on defense, or 'sim'ulate them
 };
 
 // Player archetypes: speed in yd/s, accel yd/s^2.

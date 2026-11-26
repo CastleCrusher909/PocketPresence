@@ -382,3 +382,9 @@ body.replaying #vignette { box-shadow: inset 0 0 220px rgba(0,0,0,.65); }
 .ppos:hover { color: var(--text); border-color: var(--text-3); }
 .ppos.sel { background: var(--text); color: var(--gold-ink); border-color: var(--text); }
 .pc-badge.def { background: var(--away); box-shadow: inset 0 -3px 0 rgba(255,255,255,.85); font-size: 15px; }
+
+/* ---------- position selects (menu + pause) ---------- */
+.set-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.set-two .set-label { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.set-two .set-note { grid-column: 1 / -1; font: 500 13px/1.3 var(--body); color: var(--text-3); }
+.pause-settings select.pos-select, .set-two select { height: 38px; padding: 0 8px; background: var(--bg-1); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r); font: 600 15px/1 var(--body); text-transform: none; letter-spacing: 0; }

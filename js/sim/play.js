@@ -580,6 +580,9 @@ export class PlaySim {
         ready: (play.sub === 'quick' ? 0.55 : play.sub === 'deep' ? 1.5 : 1.0) + (play.pa ? 0.6 : 0) + (play.form === 'under' ? 0.3 : 0),
         idx: 0, nextLook: 0, scramble: false,
       };
+      const recs0 = this.receivers();
+      const hi = recs0.findIndex((r) => this.isHuman(r));
+      if (hi >= 0) this.qbRead.idx = hi;                 // first look goes to you
     }
     const R = this.qbRead;
     let press = Infinity;
@@ -589,7 +592,7 @@ export class PlaySim {
     else steer(qb, 0, 0, 0, dt);
     const recs = this.receivers();
     if (!recs.length) { if (this.t > 3) this.throwAway(); return; }
-    if (this.t > R.nextLook) { R.idx++; R.nextLook = this.t + 0.7; }
+    if (this.t > R.nextLook) { R.idx++; R.nextLook = this.t + (this.isHuman(recs[(R.idx) % recs.length]) ? 1.1 : 0.7); }
     const look = recs[R.idx % recs.length];
     this.lookPoint.x = lerp(this.lookPoint.x, look.x, clamp(dt * 3, 0, 1));
     this.lookPoint.z = lerp(this.lookPoint.z, look.z, clamp(dt * 3, 0, 1));
@@ -602,8 +605,9 @@ export class PlaySim {
       const sep = this.separation(r);
       const far = dist(r.x, r.z, qb.x, qb.z);
       const downfield = this.z0 - r.z;            // yards past the line
-      // a human receiver gets looked at first, but only once they've actually gotten open downfield
-      const humanBonus = this.isHuman(r) && sep > 1.8 && (downfield > 3 || r.key === 'RB') ? 0.8 : 0;
+      // the QB is looking for YOU: a human receiver who has gotten downfield (or a back in the flat)
+      // and has a step on his man gets the ball much more readily
+      const humanBonus = this.isHuman(r) && sep > 1.0 && (downfield > 2 || r.key === 'RB') ? 1.9 : 0;
       const sc = sep + humanBonus - (far > 45 ? 1 : 0) - (r.z > qb.z ? 2 : 0) - (downfield < 1 && r.key !== 'RB' ? 1.5 : 0);
       if (sc > bs) { bs = sc; best = r; }
     }
