@@ -219,10 +219,13 @@ function pickPlay(play) {
   yaw = 0; pitch = -0.06;
   eyeH = play.form !== 'under' ? 1.93 : 1.7;
   state = 'presnap';
+  // picking a play is a click or key press, which browsers accept as permission to capture the mouse
+  input.lock();
 }
 
 function doSnap() {
   if (state !== 'presnap') return;
+  input.lock();   // Space is a key press too, so this works if the earlier capture didn't
   sim.snap();
   state = 'live';
   charging = false;
@@ -650,7 +653,7 @@ function update(dt) {
     if (state === 'presnap') {
       hud.prompt(input.locked
         ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible · <kbd>R</kbd> routes${game.down === 3 || game.down === 4 ? ` · ${game.downText()}` : ''}`
-        : `<kbd>CLICK</kbd> to take control of your eyes · <kbd>SPACE</kbd> to snap`);
+        : `<kbd>SPACE</kbd> to snap and take control of your eyes · <kbd>TAB</kbd> audible`);
     } else if (state === 'live' && !input.locked) {
       hud.prompt('<kbd>CLICK</kbd> to grab the mouse');
     } else hud.prompt(null);

@@ -61,3 +61,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Throws leave exactly along the crosshair; run game, play action, kneel/spike; Madden-style play-call menu.
 - 2026-11-26: UI polish (design tokens, broadcast score bug, playbook cards, two-column pause screen, big-play banner vs lower-third). Landing marker iterated with James to: flat ring + deep-throw beam + ▼ chevron that hides near the crosshair.
 - 2026-11-26: Shorter games: quarter options are now 1/2/3/5/8 min, default 2 (was 5; 15 removed). Opponent drive time already scales with quarter length.
+- 2026-11-26: No separate click to look around: the mouse is captured when you pick a play (click or number key) or snap (Space). Browsers only allow capture right after a click/key press, so it has to ride on those. The cursor is released on the play-call screen so cards stay clickable.
