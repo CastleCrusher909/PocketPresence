@@ -28,6 +28,7 @@ Click **PLAY A FRIEND** on the menu. One player clicks **CREATE GAME** and share
 | Audible | Tab before the snap |
 | Routes / tags / help | R / T / H |
 | Pause menu (settings, restart, quit) | Esc or P |
+| Skip a replay | Space, Enter or click |
 
 53 plays across 6 formations (Gun Doubles, Under Center, Pistol, Gun Trips, Gun Bunch, Gun Empty): 12 runs with automatic handoffs (QB Sneak / Draw you carry yourself), 27 passes, 7 play-action passes that make linebackers bite, plus punt, field goal, kneel and spike. The play clock waits while you pick a play, then gives you 40 seconds at the line (audibles don't reset it).
 

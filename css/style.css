@@ -360,3 +360,16 @@ body.paused #playcall, body.paused #tags, body.paused #crosshair, body.paused #p
 #mpCodeIn { width: 130px; height: 44px; padding: 0 12px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text); font: 800 24px/1 var(--display); letter-spacing: .2em; text-transform: uppercase; }
 #mpCodeIn:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
 @media (max-width: 560px) { .mp-panel { grid-template-columns: 1fr; } .mp-col + .mp-col { border-left: none; border-top: 1px solid var(--line); } }
+
+/* ---------- instant replay ---------- */
+#replayTag {
+  position: fixed; top: 22px; left: 22px; display: flex; align-items: center; gap: 10px; pointer-events: none;
+  padding: 8px 14px 8px 12px; background: var(--bg-0); clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+  border-left: 4px solid var(--gold); animation: tagIn 220ms var(--ease) both;
+}
+@keyframes tagIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.rp-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: rpBlink 1s steps(2, start) infinite; }
+.rp-word { font: 900 24px/1 var(--display); letter-spacing: .12em; }
+.rp-skip { margin-left: 8px; font: 600 13px/1 var(--body); color: var(--text-2); }
+@keyframes rpBlink { to { visibility: hidden; } }
+body.replaying #vignette { box-shadow: inset 0 0 220px rgba(0,0,0,.65); }

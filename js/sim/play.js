@@ -1263,6 +1263,30 @@ export class PlaySim {
     m.visible = !!B[7] && (this.showQB || !n.cq);
   }
 
+  // Replay playback: draw the play from two recorded snapshots (see netState), blended by f.
+  playFrame(a, b, f, dt) {
+    for (let i = 0; i < this.all.length; i++) {
+      const p = this.all[i], o = i * 7;
+      p.x = a.P[o] + (b.P[o] - a.P[o]) * f;
+      p.z = a.P[o + 1] + (b.P[o + 1] - a.P[o + 1]) * f;
+      p.vx = a.P[o + 2]; p.vz = a.P[o + 3];
+      p.face = b.P[o + 4];
+      p.anim.pose = POSES[a.P[o + 5]] || 'idle';
+      p.anim.fallDir = a.P[o + 6];
+      animatePlayer(p, dt);
+    }
+    this.qb.model.visible = true;
+    const m = this.ballMesh;
+    if (a.cq) {                       // QB had it: put it in his hand (it was hidden in first person)
+      handWorldPos(this.qb, m.position);
+      m.visible = true;
+    } else {
+      m.position.set(a.B[0] + (b.B[0] - a.B[0]) * f, a.B[1] + (b.B[1] - a.B[1]) * f, a.B[2] + (b.B[2] - a.B[2]) * f);
+      m.quaternion.set(a.B[3], a.B[4], a.B[5], a.B[6]);
+      m.visible = !!a.B[7];
+    }
+  }
+
   hideAll(v) {
     for (const p of this.all) if (p.model) p.model.visible = v;
     this.ballMesh.visible = v;

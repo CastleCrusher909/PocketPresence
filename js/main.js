@@ -73,6 +73,9 @@ let lastPlay = PLAYS[0];
 let pcCat = 1, pcSub = [0, 0, 0, 0];
 let boardMsg = null, boardMsgT = 0;
 let qbTackled = false;
+// instant replay: frames recorded during each play, and the playback in progress
+const rec = { frames: [], marks: [] };
+let rp = null;
 
 // ------------------------------------------------------------------ multiplayer state
 // role: solo | host | guest. The host runs the real game; the guest sends inputs and draws snapshots.
@@ -110,6 +113,8 @@ pDiff.addEventListener('change', () => { settings.difficulty = pDiff.value; sim.
 pSound.addEventListener('change', () => { settings.sound = pSound.checked; audio.setEnabled(pSound.checked); });
 pTags.addEventListener('change', () => { showTags = pTags.checked; });
 pRoutes.addEventListener('change', () => { showRoutes = pRoutes.checked; });
+const pReplays = document.getElementById('pReplays');
+pReplays.addEventListener('change', () => { settings.replays = pReplays.checked; });
 // segmented difficulty control drives the (hidden) select
 document.querySelectorAll('#pDiffSeg button').forEach((btn) => btn.addEventListener('click', () => {
   pDiff.value = btn.dataset.v;
@@ -130,6 +135,7 @@ function syncPauseUI() {
   pSound.checked = settings.sound !== false;
   pTags.checked = showTags;
   pRoutes.checked = showRoutes;
+  pReplays.checked = settings.replays !== false;
 }
 
 function startGame() {
@@ -284,6 +290,7 @@ function doSnap() {
   if (state !== 'presnap') return;
   if (mp.role === 'guest') { send({ t: 'snap' }); input.lock(); return; }
   if (localOffense()) input.lock();   // Space is a key press too, so this works if the earlier capture didn't
+  rec.frames = []; rec.marks = [];
   sim.snap();
   state = 'live';
   charging = false;
@@ -293,6 +300,7 @@ function finishPlay() {
   const res = sim.result;
   const out = game.applyResult(res);
   out.note = `vs ${res.coverage}`;
+  out.replay = settings.replays !== false && (['td', 'defTD', 'intDown', 'fumbleLost', 'safety'].includes(res.kind) || !!out.big);
   showOutcome(out);
 }
 
@@ -449,6 +457,10 @@ input.on('key', (code) => {
     return;
   }
   if (state === 'paused' || mp.menuOpen) return;
+  if (state === 'replay') {
+    if (code === 'Space' || code === 'Enter') skipReplay();
+    return;
+  }
   if (code === 'KeyH' && state !== 'menu') { if (state === 'live') pause(); toggleHelp(true); return; }
   if (code === 'KeyT') { showTags = !showTags; hud.toast(showTags ? 'Receiver tags on' : 'Receiver tags off'); return; }
   if (state === 'modal' && hud.modalActions) {
@@ -490,7 +502,8 @@ input.on('key', (code) => {
 
 input.on('down', (button) => {
   audio.init();
-  if (state === 'menu' || state === 'modal' || state === 'playcall' || state === 'paused' || mp.menuOpen) return;
+  if (state === 'replay' && button === 0) { skipReplay(); return; }
+  if (state === 'menu' || state === 'modal' || state === 'playcall' || state === 'paused' || state === 'replay' || mp.menuOpen) return;
   if (!localOffense()) return;
   if (!input.locked) { input.lock(); return; }
   if (state !== 'live') return;
@@ -583,6 +596,7 @@ function releaseThrow() {
 let lastPop = 0;
 function onSimEvent(e) {
   if (mp.role === 'host') send({ t: 'ev', e: { type: e.type, who: e.who } });
+  if (mp.role !== 'guest' && ['catch', 'int', 'tackle', 'sack', 'fumble', 'whistle'].includes(e.type)) rec.marks.push({ type: e.type, t: sim.t });
   const me = localOffense();
   switch (e.type) {
     case 'snap': audio.hut(sim.play.form !== 'under' ? 'Hut!' : 'Set, hut!'); break;
@@ -670,28 +684,39 @@ function update(dt) {
       if (charging && !sim.canThrow()) charging = false;
       viewmodel.charge = charging ? charge : 0;
       sim.update(dt, ctrl);
+      recordFrame();
       if (sim.phase === 'dead' && sim.deadT > 1.4) finishPlay();
       break;
     }
     case 'result': {
       sim.update(dt, ctrl);
+      if (sim.phase === 'dead' && sim.deadT < 2.2) recordFrame();
       pendingT -= dt;
-      if (pendingT <= 0 && pending) proceed(pending);
+      if (pendingT <= 0 && pending) {
+        if (pending.replay && rec.frames.length > 30) startReplay();
+        else proceed(pending);
+      }
       break;
     }
+    case 'replay':
+      updateReplay(dt);
+      break;
     case 'modal':
     case 'menu':
       sim.update(dt, null);
       break;
   }
-  sim.animate(dt);
+  if (state !== 'replay') sim.animate(dt);
   if (mp.role === 'host') hostSend(dt);
   renderFrame(dt);
 }
 
 // Camera, markers, crowd and HUD: shared by single player, host and guest.
 function renderFrame(dt) {
-  const spectating = !!game && !localOffense();
+  const replaying = state === 'replay';
+  const spectating = replaying || (!!game && !localOffense());
+  document.getElementById('replayTag').classList.toggle('hidden', !replaying);
+  document.body.classList.toggle('replaying', replaying);
   // ---- camera ----
   const qb = sim.qb;
   const under = sim.play && sim.play.form === 'under' && sim.phase === 'pre';
@@ -710,7 +735,10 @@ function renderFrame(dt) {
   }
   shake = Math.max(0, shake - dt * 2.2);
   const sh = shake * shake * 0.06;
-  if (spectating) {
+  if (replaying) {
+    replayCam(dt);
+    viewmodel.set('hidden');
+  } else if (spectating) {
     spectatorCam(dt);
     viewmodel.set('hidden');
   } else {
@@ -754,7 +782,9 @@ function renderFrame(dt) {
     hud.tags(sim, camera, tagsOn, w, h, charging);
     hud.meter(charging, charge, canThrowLocal() || state !== 'live', aimYds);
     hud.crosshair(!spectating && (state === 'live' || state === 'presnap'));
-    if (spectating) {
+    if (replaying) {
+      hud.prompt(null);
+    } else if (spectating) {
       hud.prompt(state === 'playcall' || state === 'presnap' || state === 'live'
         ? `${TEAMS[game.off].name} have the ball${state === 'playcall' ? ' · calling a play…' : ''}` : null);
     } else if (state === 'presnap') {
@@ -765,6 +795,80 @@ function renderFrame(dt) {
       hud.prompt('<kbd>CLICK</kbd> to grab the mouse');
     } else hud.prompt(null);
   }
+}
+
+// ------------------------------------------------------------------ instant replay
+function recordFrame() {
+  const last = rec.frames[rec.frames.length - 1];
+  if (last && sim.t - last.t < 1 / 40) return;           // ~40 frames a second is plenty
+  rec.frames.push({ t: sim.t, s: sim.netState() });
+}
+function startReplay() {
+  const F = rec.frames, t0 = F[0].t, tEnd0 = F[F.length - 1].t;
+  const mark = (types) => rec.marks.find((m) => types.includes(m.type));
+  const whistle = mark(['whistle']);
+  const key = mark(['catch', 'int', 'fumble']) || mark(['tackle', 'sack']) || whistle;
+  const focus = key ? key.t : tEnd0 - 1;
+  const end = Math.min(tEnd0, (whistle ? whistle.t : tEnd0) + 1.1);
+  const start = Math.max(t0 + 0.15, focus - 4.5);         // trim a long drop-back
+  rp = { t: start, end, focus, i: 0, shot: '', cam: null, pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  state = 'replay';
+  charging = false;
+  hud.hideBanner();
+  input.unlock();
+  audio.whoosh();
+}
+function updateReplay(dt) {
+  if (!rp) return;
+  const slow = Math.abs(rp.t - rp.focus) < 0.9;             // slow motion around the catch / pick / hit
+  const speed = slow ? 0.35 : 1;
+  rp.t += dt * speed;
+  if (rp.t >= rp.end) { endReplay(); return; }
+  const F = rec.frames;
+  while (rp.i < F.length - 2 && F[rp.i + 1].t <= rp.t) rp.i++;
+  const a = F[rp.i], b = F[Math.min(rp.i + 1, F.length - 1)];
+  const f = b.t > a.t ? clamp((rp.t - a.t) / (b.t - a.t), 0, 1) : 0;
+  sim.playFrame(a.s, b.s, f, dt * speed);
+}
+function skipReplay() {
+  if (mp.role === 'guest') { send({ t: 'skipReplay' }); return; }
+  endReplay();
+}
+function endReplay() {
+  if (state !== 'replay') return;
+  rp = null;
+  sim.showQB = !localOffense();
+  const out = pending;
+  if (out) proceed(out); else afterEvent(toPlaycall);
+}
+// Two broadcast angles: high behind the offense, then a low sideline shot for the key moment.
+function replayCam(dt) {
+  if (mp.role === 'guest') {
+    if (!mp.replayCam) return;
+    const c = mp.replayCam;
+    camera.position.lerp(new THREE.Vector3(c[0], c[1], c[2]), 1 - Math.exp(-dt * 10));
+    camera.lookAt(c[3], c[4], c[5]);
+    return;
+  }
+  if (!rp) return;
+  const b = sim.ballMesh.position;
+  const shot = rp.t < rp.focus - 0.55 ? 'high' : 'low';
+  let tp, tl;
+  if (shot === 'high') {
+    tp = new THREE.Vector3(b.x * 0.5, 9.5, b.z + 15);
+    tl = new THREE.Vector3(b.x * 0.8, 0.5, b.z - 6);
+  } else {
+    if (rp.shot !== 'low') rp.side = b.x > 0 ? -1 : 1;     // shoot from the middle of the field outward
+    tp = new THREE.Vector3(b.x + rp.side * 8.5, 2.3, b.z + 4.5);
+    tl = new THREE.Vector3(b.x, 1.1, b.z);
+  }
+  if (shot !== rp.shot) { rp.pos.copy(tp); rp.look.copy(tl); rp.shot = shot; }   // hard cut between angles
+  const k = 1 - Math.exp(-dt * 5);
+  rp.pos.lerp(tp, k);
+  rp.look.lerp(tl, k);
+  camera.position.copy(rp.pos);
+  camera.lookAt(rp.look);
+  rp.cam = [+rp.pos.x.toFixed(2), +rp.pos.y.toFixed(2), +rp.pos.z.toFixed(2), +rp.look.x.toFixed(2), +rp.look.y.toFixed(2), +rp.look.z.toFixed(2)];
 }
 
 // ------------------------------------------------------------------ multiplayer
@@ -802,7 +906,7 @@ function hostSend(dt) {
   mp.sendT += dt;
   if (mp.sendT < 1 / 30) return;
   mp.sendT = 0;
-  send({ t: 's', st: state, n: sim.netState(), g: gameSnap() });
+  send({ t: 's', st: state, n: sim.netState(), g: gameSnap(), cam: state === 'replay' && rp ? rp.cam : undefined });
 }
 function hostMsg(m) {
   if (!game) return;
@@ -822,6 +926,7 @@ function hostMsg(m) {
       break;
     case 'pump': if (remote) sim.pumpFake(); break;
     case 'patChoice': if (mp.awaitingPAT) (m.v === 'two' ? goForTwo : kickXP)(); break;
+    case 'skipReplay': if (state === 'replay') endReplay(); break;
   }
 }
 
@@ -856,6 +961,8 @@ function guestMsg(m) {
       if (!game) return;
       Object.assign(game, m.g);
       sim.applyNet(m.n);
+      mp.replayCam = m.cam || null;
+      sim.showQB = m.st === 'replay' ? true : !localOffense();   // replays show your own QB too
       if (game.off !== mp.offSeen) applyPossession();
       if (!(state === 'presnap' && m.st === 'playcall')) state = m.st;   // keep our just-picked play until the host catches up
       if (state !== 'live') charging = false;
@@ -1030,7 +1137,7 @@ window.__qb = {
     pitch = disc < 0 ? Math.PI / 4 : Math.atan((v * v - Math.sqrt(disc)) / (g * d));
     return sim.throwBall(releasePoint(), aimDir(), p);
   },
-  pause, resume, hud, mp, hostMsg, guestMsg,
+  pause, resume, hud, mp, hostMsg, guestMsg, rec, get rp() { return rp; },
   preview: (p) => previewLanding(p),
   modal: () => hud.modalActions && hud.modalActions[0].run(),
   setTime: (s) => { if (game) game.clock = s; },

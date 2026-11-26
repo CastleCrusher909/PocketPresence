@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS = {
   sensitivity: 1.0,
   showTags: true,
   sound: true,
+  replays: true,
 };
 
 // Player archetypes: speed in yd/s, accel yd/s^2.
