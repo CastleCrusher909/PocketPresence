@@ -83,9 +83,11 @@
   <!-- start menu -->
   <div id="menu">
     <div class="menu-inner">
-      <div class="menu-kicker">FIRST-PERSON QUARTERBACK</div>
-      <h1>POCKET<br>PRESENCE</h1>
-      <div class="matchup"><span class="home">HARBOR HAWKS</span><em>vs</em><span class="away">PRAIRIE BLAZE</span></div>
+      <div class="menu-kicker">FIRST-PERSON FOOTBALL</div>
+      <h1>POCKET PRESENCE</h1>
+      <div class="matchup" aria-label="Harbor Hawks versus Prairie Blaze">
+        <span class="home">HARBOR HAWKS</span><em>VS</em><span class="away">PRAIRIE BLAZE</span>
+      </div>
       <div class="opts">
         <label>Quarter length
           <select id="optQuarter"><option value="1">1 min</option><option value="2" selected>2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="8">8 min</option></select>
@@ -93,14 +95,14 @@
         <label>Difficulty
           <select id="optDiff"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allpro">All-Pro</option></select>
         </label>
-        <label>Your offense position
+        <label>Offense position
           <select id="optPosOff" class="pos-select" data-side="off"></select>
         </label>
-        <label>Your defense position
+        <label>Defense position
           <select id="optPosDef" class="pos-select" data-side="def"></select>
         </label>
         <label>Mouse sensitivity
-          <input id="optSens" type="range" min="0.3" max="2.5" step="0.1" value="1">
+          <span class="opt-slider"><input id="optSens" class="slider" type="range" min="0.3" max="2.5" step="0.1" value="1"><output id="optSensVal">1.0×</output></span>
         </label>
       </div>
       <div class="menu-buttons">
@@ -123,7 +125,13 @@
           <div id="mpJoinStatus" class="mp-status">You play the Prairie Blaze.</div>
         </div>
       </div>
-      <div class="menu-help" id="menuHelp"></div>
+      <ul class="menu-keys" id="menuHelp" aria-label="Controls">
+        <li><kbd>W A S D</kbd><span>Move</span></li>
+        <li><kbd>SHIFT</kbd><span>Sprint</span></li>
+        <li><kbd>SPACE</kbd><span>Snap</span></li>
+        <li><kbd class="mouse" aria-label="Left click"><svg viewBox="0 0 12 16" width="10" height="14" aria-hidden="true"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.5"/><path d="M1.6 6.2V6A4.4 4.4 0 0 1 6 1.6v5.6z" fill="currentColor"/></svg> HOLD</kbd><span>Throw (QB): release to throw</span></li>
+        <li><kbd>H</kbd><span>All controls</span></li>
+      </ul>
     </div>
   </div>
 

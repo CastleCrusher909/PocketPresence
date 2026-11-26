@@ -131,9 +131,7 @@ const canThrowLocal = () => (mp.role === 'guest' ? sim.netCanThrow : sim.canThro
 
 // ------------------------------------------------------------------ menu
 const menu = document.getElementById('menu');
-document.getElementById('menuHelp').innerHTML =
-  'You are the quarterback. Mouse to look, <b>hold left click</b> to build power and release to throw where you are looking. ' +
-  'WASD to move, Shift to sprint, Space to snap. Press <b>H</b> in game for all controls.';
+// the menu's controls guide is static markup in index.html
 document.getElementById('btnStart').addEventListener('click', startGame);
 document.getElementById('btnHelpClose').addEventListener('click', () => toggleHelp(false));
 document.getElementById('btnResume').addEventListener('click', () => resume());
@@ -149,7 +147,7 @@ document.getElementById('btnRestart').addEventListener('click', (e) => {
 // pause-menu settings apply immediately
 const pSens = document.getElementById('pSens'), pDiff = document.getElementById('pDiff');
 const pSound = document.getElementById('pSound'), pTags = document.getElementById('pTags'), pRoutes = document.getElementById('pRoutes');
-pSens.addEventListener('input', () => { settings.sensitivity = +pSens.value; document.getElementById('optSens').value = pSens.value; syncPauseUI(); });
+pSens.addEventListener('input', () => { settings.sensitivity = +pSens.value; optSens.value = pSens.value; optSens.dispatchEvent(new Event('input')); syncPauseUI(); });
 pDiff.addEventListener('change', () => { settings.difficulty = pDiff.value; sim.diff = DIFFICULTY[pDiff.value]; document.getElementById('optDiff').value = pDiff.value; });
 pSound.addEventListener('change', () => { settings.sound = pSound.checked; audio.setEnabled(pSound.checked); });
 pTags.addEventListener('change', () => { showTags = pTags.checked; });
@@ -165,7 +163,7 @@ document.querySelectorAll('#pDiffSeg button').forEach((btn) => btn.addEventListe
 // sliders show their filled portion in gold
 function sliderFill(el) { el.style.setProperty('--fill', `${((el.value - el.min) / (el.max - el.min)) * 100}%`); }
 const optSens = document.getElementById('optSens');
-optSens.addEventListener('input', () => sliderFill(optSens));
+optSens.addEventListener('input', () => { sliderFill(optSens); document.getElementById('optSensVal').textContent = `${(+optSens.value).toFixed(1)}×`; });
 sliderFill(optSens);
 function syncPauseUI() {
   pSens.value = settings.sensitivity;
@@ -918,6 +916,12 @@ function renderFrame(dt) {
   if (replaying) {
     replayCam(dt);
     viewmodel.set('hidden');
+  } else if (state === 'menu') {
+    // title screen: a slow, high drift behind the offense, looking down the field at the line
+    const sway = Math.sin(time * 0.12);
+    camera.position.set(qb.x + sway * 9, 5.2 + Math.sin(time * 0.09) * 0.6, qb.z + 13);
+    camera.lookAt(qb.x + sway * 3, 1.2, qb.z - 9);
+    viewmodel.set('hidden');
   } else {
     camera.position.set(me.x + (Math.random() - 0.5) * sh, y + (Math.random() - 0.5) * sh, me.z);
     camera.rotation.set(pitch + pAdd + (Math.random() - 0.5) * sh * 0.5, yaw, roll);
@@ -1265,7 +1269,7 @@ function mpLost() {
 }
 function setMpStatus(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
 
-document.getElementById('btnFriend').addEventListener('click', () => document.getElementById('mpPanel').classList.toggle('hidden'));
+document.getElementById('btnFriend').addEventListener('click', (e) => { const open = document.getElementById('mpPanel').classList.toggle('hidden') === false; e.currentTarget.setAttribute('aria-expanded', String(open)); });
 document.getElementById('btnHost').addEventListener('click', async () => {
   audio.init();
   if (mpRoom || isMP()) return;
