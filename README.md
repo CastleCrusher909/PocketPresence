@@ -1,0 +1,41 @@
+# Pocket Presence: first-person QB football
+
+A browser football game where you *are* the quarterback: true first-person view, 11-on-11, real formations, pass-rush/blocking AI, man and zone coverage, and full game rules. Three.js, plain ES modules, no build step.
+
+## Run it
+
+```bash
+python3 serve.py
+```
+
+Then open http://localhost:8137 (needs internet the first time for Three.js from the jsDelivr CDN and the Google font).
+
+## Controls
+
+| Action | Control |
+|---|---|
+| Look / aim | Mouse (click the field to lock the mouse) |
+| Throw | Hold left click to build power, release to throw. The ball leaves exactly along the crosshair; power sets its speed and gravity does the rest, so throwing deep means aiming above your target. The ring on the field shows where it will come down |
+| Lead a receiver | Put the landing ring ahead of him |
+| Pump fake / cancel | Right click |
+| Move / scramble | WASD, Shift to sprint |
+| Snap | Space |
+| Call a play | Q / E: Run, Pass, Play Action, Special Teams · A / D: sub-category (Inside / Outside / QB run, Quick / Short / Deep pass, PA Short / Deep, Kicking / Clock) · 1–9, 0 to pick |
+| Audible | Tab before the snap |
+| Routes / tags / help | R / T / H |
+| Pause menu (settings, restart, quit) | Esc or P |
+
+53 plays across 6 formations (Gun Doubles, Under Center, Pistol, Gun Trips, Gun Bunch, Gun Empty): 12 runs with automatic handoffs (QB Sneak / Draw you carry yourself), 27 passes, 7 play-action passes that make linebackers bite, plus punt, field goal, kneel and spike. The play clock waits while you pick a play, then gives you 40 seconds at the line (audibles don't reset it).
+
+Zone defenders read your eyes: stare down a receiver and the safety drifts there.
+
+## Code layout
+
+- `js/render/`: field, stadium + crowd, procedural player models + animation, ball / first-person arms / field markers
+- `js/sim/`: `playbook.js` (formation, route tree, plays, coverages), `play.js` (one live play: AI, blocking, ball physics, catches, tackles)
+- `js/game/rules.js`: downs, scoring, clock, kicks, simulated opponent drives, quarters
+- `js/ui/hud.js`: score bug, play-call cards, receiver tags, throw meter, banners, modals
+- `js/audio.js`: synthesized crowd / whistle / hits (no audio files)
+- `js/main.js`: renderer, camera, input, and the game-flow state machine
+
+Teams and colors live in `js/config.js`.

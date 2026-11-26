@@ -1,0 +1,217 @@
+import * as THREE from 'three';
+import { FIELD } from '../config.js';
+import { clamp, lerp } from '../util.js';
+
+const HW = FIELD.halfWidth;
+
+// ---------- football ----------
+export function createBallModel(scale = 1) {
+  const g = new THREE.Group();
+  const leather = new THREE.MeshStandardMaterial({ color: '#7b3a18', roughness: 0.55, metalness: 0.05 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), leather);
+  body.scale.set(0.095 * scale, 0.095 * scale, 0.158 * scale);
+  body.castShadow = true;
+  g.add(body);
+  const laceM = new THREE.MeshStandardMaterial({ color: '#f3efe6', roughness: 0.6 });
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.012 * scale, 0.01 * scale, 0.11 * scale), laceM);
+  seam.position.y = 0.094 * scale;
+  g.add(seam);
+  for (let i = -3; i <= 3; i++) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.04 * scale, 0.012 * scale, 0.009 * scale), laceM);
+    l.position.set(0, 0.095 * scale, i * 0.016 * scale);
+    g.add(l);
+  }
+  return g;
+}
+
+// ---------- first-person arms ----------
+function limb(mat, r0, r1) {
+  const geo = new THREE.CylinderGeometry(r1, r0, 1, 12, 1, false);
+  geo.translate(0, 0.5, 0);
+  return new THREE.Mesh(geo, mat);
+}
+const UP = new THREE.Vector3(0, 1, 0);
+function placeLimb(m, a, b) {
+  const d = new THREE.Vector3().subVectors(b, a);
+  const len = d.length();
+  m.position.copy(a);
+  m.quaternion.setFromUnitVectors(UP, d.normalize());
+  m.scale.set(1, len, 1);
+}
+
+export class ViewModel {
+  constructor(camera, team) {
+    this.group = new THREE.Group();
+    camera.add(this.group);
+    const skin = new THREE.MeshStandardMaterial({ color: '#a36c49', roughness: 0.7 });
+    const sleeve = new THREE.MeshStandardMaterial({ color: team.jersey, roughness: 0.75 });
+    const glove = new THREE.MeshStandardMaterial({ color: team.gloves, roughness: 0.55 });
+    const band = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.8 });
+    this.parts = {};
+    for (const side of ['L', 'R']) {
+      const arm = limb(sleeve, 0.06, 0.055);
+      const fore = limb(skin, 0.045, 0.038);
+      const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.05, 12), band);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), glove);
+      hand.scale.set(1, 0.8, 1.3);
+      for (const m of [arm, fore, wb, hand]) { m.renderOrder = 10; this.group.add(m); }
+      this.parts[side] = { arm, fore, wb, hand };
+    }
+    this.ball = createBallModel(0.5);
+    this.ball.renderOrder = 10;
+    this.group.add(this.ball);
+    this.state = 'hidden';   // hidden | ready | holding | throwing | pump
+    this.t = 0;
+    this.visible = false;
+    this.charge = 0;
+    this.group.visible = false;
+    // keep the arms from being clipped by the scene
+    this.group.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; } });
+  }
+
+  set(state) { if (this.state !== state) { this.state = state; this.t = 0; } }
+
+  update(dt, bob) {
+    this.t += dt;
+    const s = this.state;
+    this.group.visible = s !== 'hidden';
+    if (!this.group.visible) return;
+    // anchor poses (camera space)
+    let rh = new THREE.Vector3(0.27, -0.35, -0.62);
+    let lh = new THREE.Vector3(0.12, -0.34, -0.58);
+    let ballVisible = s === 'holding' || s === 'pump' || (s === 'throwing' && this.t < 0.07);
+    if (s === 'ready') { rh.set(0.2, -0.4, -0.6); lh.set(-0.08, -0.41, -0.6); }
+    if (s === 'holding') {
+      // cock the ball back as the throw charges
+      const c = this.charge;
+      rh.set(0.27 + c * 0.1, -0.35 + c * 0.15, -0.62 + c * 0.24);
+      lh.set(0.12 - c * 0.14, -0.34 - c * 0.06, -0.58);
+    }
+    if (s === 'throwing') {
+      const t = clamp(this.t / 0.32, 0, 1);
+      const p0 = new THREE.Vector3(0.3, -0.13, -0.28), p1 = new THREE.Vector3(0.12, -0.05, -0.72), p2 = new THREE.Vector3(-0.05, -0.5, -0.55);
+      rh = t < 0.35 ? p0.clone().lerp(p1, t / 0.35) : p1.clone().lerp(p2, (t - 0.35) / 0.65);
+      lh.set(-0.15, -0.45, -0.4);
+      if (t >= 1) this.set('hidden');
+    }
+    if (s === 'pump') {
+      const t = clamp(this.t / 0.35, 0, 1);
+      const f = Math.sin(t * Math.PI);
+      rh.set(0.28 - f * 0.08, -0.22 + f * 0.04, -0.48 - f * 0.25);
+      lh.set(0.05, -0.37, -0.58);
+      if (t >= 1) this.set('holding');
+    }
+    rh.y += bob; lh.y += bob;
+    const rElbow = new THREE.Vector3(rh.x + 0.14, rh.y - 0.2, rh.z + 0.22);
+    const rShoulder = new THREE.Vector3(0.32, -0.55, 0.05);
+    const lElbow = new THREE.Vector3(lh.x - 0.12, lh.y - 0.22, lh.z + 0.24);
+    const lShoulder = new THREE.Vector3(-0.3, -0.58, 0.05);
+    const P = this.parts;
+    placeLimb(P.R.arm, rShoulder, rElbow);
+    placeLimb(P.R.fore, rElbow, rh);
+    P.R.wb.position.copy(rElbow.clone().lerp(rh, 0.82));
+    P.R.wb.quaternion.copy(P.R.fore.quaternion);
+    P.R.hand.position.copy(rh);
+    P.R.hand.quaternion.copy(P.R.fore.quaternion);
+    placeLimb(P.L.arm, lShoulder, lElbow);
+    placeLimb(P.L.fore, lElbow, lh);
+    P.L.wb.position.copy(lElbow.clone().lerp(lh, 0.82));
+    P.L.wb.quaternion.copy(P.L.fore.quaternion);
+    P.L.hand.position.copy(lh);
+    P.L.hand.quaternion.copy(P.L.fore.quaternion);
+    this.ball.visible = ballVisible;
+    this.ball.position.set(rh.x - 0.04, rh.y + 0.045, rh.z - 0.02);
+    this.ball.rotation.set(-0.5, 0.45, 0.25);
+  }
+}
+
+// ---------- field markers ----------
+function ribbon(points, width, y) {
+  const pos = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
+    const nx = -dz / l * width / 2, nz = dx / l * width / 2;
+    pos.push(ax + nx, y, az + nz, bx + nx, y, bz + nz, bx - nx, y, bz - nz);
+    pos.push(ax + nx, y, az + nz, bx - nx, y, bz - nz, ax - nx, y, az - nz);
+    // round joints
+    if (i > 0) {
+      for (let k = 0; k < 8; k++) {
+        const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2, r = width / 2;
+        pos.push(ax, y, az, ax + Math.cos(a1) * r, y, az + Math.sin(a1) * r, ax + Math.cos(a0) * r, y, az + Math.sin(a0) * r);
+      }
+    }
+  }
+  return pos;
+}
+
+export class Markers {
+  constructor(scene) {
+    this.scene = scene;
+    const mk = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.los = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, 0.22), mk('#2f7bff', 0.85));
+    this.los.rotation.x = -Math.PI / 2; this.los.position.y = 0.02;
+    this.fd = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, 0.22), mk('#ffd21f', 0.9));
+    this.fd.rotation.x = -Math.PI / 2; this.fd.position.y = 0.021;
+    scene.add(this.los, this.fd);
+    this.routes = new THREE.Group();
+    scene.add(this.routes);
+    this.routeMat = new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
+    this.blockMat = new THREE.MeshBasicMaterial({ color: '#4aa3ff', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    this.hotMat = new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
+
+    // aim ring
+    const ring = new THREE.RingGeometry(0.55, 0.75, 40);
+    ring.rotateX(-Math.PI / 2);
+    this.aim = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, depthTest: false }));
+    this.aim.renderOrder = 5;
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20).rotateX(-Math.PI / 2), this.aim.material);
+    this.aim.add(dot);
+    this.aim.visible = false;
+    scene.add(this.aim);
+  }
+  setLOS(z) { this.los.position.z = z; }
+  setFirstDown(z) { this.fd.visible = z !== null; if (z !== null) this.fd.position.z = z; }
+  clearRoutes() {
+    for (const c of [...this.routes.children]) { c.geometry.dispose(); this.routes.remove(c); }
+  }
+  // routes: [{points:[[x,z],...], kind:'route'|'block'|'hot'}]
+  showRoutes(routes) {
+    this.clearRoutes();
+    for (const r of routes) {
+      const pos = [];
+      const y = 0.03;
+      if (r.kind === 'block') {
+        const [x0, z0] = r.points[0], [x1, z1] = r.points[1];
+        pos.push(...ribbon([[x0, z0], [x1, z1]], 0.2, y));
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
+        const px = -dz / l * 0.55, pz = dx / l * 0.55;
+        pos.push(...ribbon([[x1 - px, z1 - pz], [x1 + px, z1 + pz]], 0.2, y));
+      } else {
+        pos.push(...ribbon(r.points, 0.24, y));
+        // arrow head
+        const n = r.points.length;
+        const [ax, az] = r.points[n - 2], [bx, bz] = r.points[n - 1];
+        const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
+        const ux = dx / l, uz = dz / l, px = -uz, pz = ux;
+        pos.push(bx + ux * 0.9, y, bz + uz * 0.9, bx + px * 0.55, y, bz + pz * 0.55, bx - px * 0.55, y, bz - pz * 0.55);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const m = new THREE.Mesh(geo, r.kind === 'block' ? this.blockMat : r.kind === 'hot' ? this.hotMat : this.routeMat);
+      m.renderOrder = 2;
+      this.routes.add(m);
+    }
+  }
+  setRoutesOpacity(o) {
+    this.routeMat.opacity = 0.92 * o; this.blockMat.opacity = 0.9 * o; this.hotMat.opacity = 0.92 * o;
+    this.routes.visible = o > 0.01;
+  }
+  setAim(x, z, visible, color = '#ffffff', scale = 1) {
+    this.aim.visible = visible;
+    if (!visible) return;
+    this.aim.position.set(x, 0.04, z);
+    this.aim.material.color.set(color);
+    this.aim.scale.setScalar(scale);
+  }
+}

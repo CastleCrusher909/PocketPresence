@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Presence — QB Football</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <!-- crosshair + throw meter -->
+    <div id="crosshair">
+      <svg viewBox="0 0 120 120" width="120" height="120">
+        <circle cx="60" cy="60" r="3" class="xh-dot"/>
+        <path d="M60 44 V52 M60 68 V76 M44 60 H52 M68 60 H76" class="xh-lines"/>
+        <circle id="meterTrack" cx="60" cy="60" r="34" class="meter-track"/>
+        <circle id="meterFill" cx="60" cy="60" r="34" class="meter-fill"/>
+        <line id="meterNeed" x1="60" y1="20" x2="60" y2="20" class="meter-need" style="display:none"/>
+      </svg>
+      <div id="meterLabel"></div>
+    </div>
+
+    <div id="tags"></div>
+
+    <div id="banner" class="hidden"><div class="b-head"></div><div class="b-sub"></div><div class="b-note"></div></div>
+    <div id="prompt" class="hidden"></div>
+    <div id="toast" class="hidden"></div>
+
+    <!-- score bug -->
+    <div id="scorebug">
+      <div class="sb-team home"><span class="sb-abbr"></span><span class="sb-score"></span></div>
+      <div class="sb-team away"><span class="sb-abbr"></span><span class="sb-score"></span></div>
+      <div class="sb-cell sb-qtr"></div>
+      <div class="sb-cell sb-clock"></div>
+      <div class="sb-cell sb-down"></div>
+      <div class="sb-cell sb-spot"></div>
+      <div class="sb-cell sb-pc"></div>
+    </div>
+
+    <!-- player card -->
+    <div id="playercard">
+      <div class="pc-badge">QB</div>
+      <div class="pc-body">
+        <div class="pc-name">YOU <span>QB #7</span></div>
+        <div class="pc-line" id="pcStats">0/0, 0 YDS</div>
+      </div>
+    </div>
+
+    <div id="playcall" class="hidden">
+      <div class="pcall-head"><span id="pcallTitle">CALL A PLAY</span><span class="pcall-hint">Q/E category · A/D type · number keys pick · Esc pause</span></div>
+      <div id="pcallTabs"></div>
+      <div id="pcallCards"></div>
+    </div>
+
+    <div id="keyhint">H&nbsp;Controls · T&nbsp;Tags · R&nbsp;Routes · Tab&nbsp;Audible</div>
+  </div>
+
+  <div id="vignette"></div>
+  <div id="fade"></div>
+
+  <!-- modal card (drives, PAT choice, quarter breaks, final) -->
+  <div id="modal" class="hidden">
+    <div class="modal-card">
+      <div class="m-kicker"></div>
+      <div class="m-title"></div>
+      <div class="m-body"></div>
+      <div class="m-actions"></div>
+    </div>
+  </div>
+
+  <!-- start menu -->
+  <div id="menu">
+    <div class="menu-inner">
+      <div class="menu-kicker">FIRST-PERSON QUARTERBACK</div>
+      <h1>POCKET<br>PRESENCE</h1>
+      <div class="matchup"><span class="home">HARBOR HAWKS</span><em>vs</em><span class="away">PRAIRIE BLAZE</span></div>
+      <div class="opts">
+        <label>Quarter length
+          <select id="optQuarter"><option value="3">3 min</option><option value="5" selected>5 min</option><option value="8">8 min</option><option value="15">15 min</option></select>
+        </label>
+        <label>Difficulty
+          <select id="optDiff"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allpro">All-Pro</option></select>
+        </label>
+        <label>Mouse sensitivity
+          <input id="optSens" type="range" min="0.3" max="2.5" step="0.1" value="1">
+        </label>
+      </div>
+      <button id="btnStart" class="btn primary">KICK OFF</button>
+      <div class="menu-help" id="menuHelp"></div>
+    </div>
+  </div>
+
+  <div id="help" class="hidden">
+    <div class="help-card">
+      <h2>CONTROLS</h2>
+      <table>
+        <tr><td>Mouse</td><td>Look around (your eyes are the aim)</td></tr>
+        <tr><td>Hold Left Click</td><td>Build throw power. The ball leaves exactly along your crosshair; power sets how fast. The ring on the field shows where it will come down. Throwing deep means aiming above your target</td></tr>
+        <tr><td>Release Left Click</td><td>Throw to the spot under the crosshair (aim at grass ahead of a receiver to lead him)</td></tr>
+        <tr><td>Right Click</td><td>Cancel throw / pump fake</td></tr>
+        <tr><td>W A S D</td><td>Drop back, step up, scramble</td></tr>
+        <tr><td>Shift</td><td>Sprint</td></tr>
+        <tr><td>Space</td><td>Snap the ball</td></tr>
+        <tr><td>Q / E</td><td>Play-call category: Run, Pass, Play Action, Special Teams</td></tr>
+        <tr><td>A / D</td><td>Sub-category (Inside / Outside / QB run, Quick / Short / Deep pass…)</td></tr>
+        <tr><td>1 – 9, 0</td><td>Pick a play</td></tr>
+        <tr><td>Tab</td><td>Audible (change the play before the snap)</td></tr>
+        <tr><td>R</td><td>Show / hide route lines before the snap</td></tr>
+        <tr><td>T</td><td>Show / hide receiver tags</td></tr>
+        <tr><td>Arrow keys</td><td>Look around without the mouse</td></tr>
+        <tr><td>Esc or P</td><td>Pause menu</td></tr>
+      </table>
+      <p class="help-tip">Defenders in zone coverage read your eyes. Stare at a receiver and the safety drifts there. Look one way, then throw the other.</p>
+      <button class="btn" id="btnHelpClose">GOT IT</button>
+    </div>
+  </div>
+
+  <div id="pause" class="hidden">
+    <div class="help-card pause-card">
+      <h2>PAUSED</h2>
+      <div id="pauseScore" class="pause-score"></div>
+      <div class="pause-actions">
+        <button class="btn primary" id="btnResume">RESUME</button>
+        <button class="btn" id="btnRestart">RESTART GAME</button>
+        <button class="btn" id="btnControls">CONTROLS</button>
+        <button class="btn" id="btnQuit">QUIT TO MENU</button>
+      </div>
+      <h3>SETTINGS</h3>
+      <div class="pause-settings">
+        <label>Mouse sensitivity <span id="pSensVal"></span>
+          <input id="pSens" type="range" min="0.3" max="2.5" step="0.1" value="1">
+        </label>
+        <label>Difficulty
+          <select id="pDiff"><option value="rookie">Rookie</option><option value="pro">Pro</option><option value="allpro">All-Pro</option></select>
+        </label>
+        <label class="chk"><input type="checkbox" id="pSound" checked> Sound</label>
+        <label class="chk"><input type="checkbox" id="pTags" checked> Receiver tags</label>
+        <label class="chk"><input type="checkbox" id="pRoutes" checked> Route lines before the snap</label>
+      </div>
+      <div class="pause-foot">Esc / P to resume</div>
+    </div>
+  </div>
+
+  <div id="loading">Loading stadium…</div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

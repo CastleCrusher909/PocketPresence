@@ -1,0 +1,41 @@
+# Dev notes
+
+Running log of design decisions, gotchas and next steps. README.md covers how to run and play.
+
+## Design decisions (agreed with James)
+
+- **Fictional teams only.** Harbor Hawks (navy, user) vs Prairie Blaze (red/white). No NFL names, logos or real players. Colors and names live in `js/config.js`.
+- **User is always the QB.** When the other team has the ball, their drive is *simulated* and shown as a summary card (`Game.simulateOpponentDrive`), then the user gets the ball back.
+- **Pure free-aim passing.** The ball leaves exactly along the crosshair (camera yaw/pitch). Holding left click only sets speed (`throwSpeed`: 11–31 yd/s over ~1.2 s); gravity does the rest, so deep throws mean aiming above the target. The turf ring previews the landing spot (`predictLanding`). There's a small accuracy wobble when moving or under pressure. Earlier versions used bullet/touch/lob zones, then "power needed to reach the aim spot"; both were replaced at James's request.
+- **Play clock** freezes while choosing a play, then gives 40 s at the line. Audibles (Tab) don't reset it. Delay of game = 5 yards.
+- **Play calling is Madden-style:** RUN / PASS / PLAY ACTION / SPECIAL TEAMS (Q/E), then sub-categories (A/D), then plays (1–9, 0). On 4th down it opens on Special Teams. Tree is `PLAY_CATEGORIES` + `PLAYS` in `js/sim/playbook.js`.
+- **Zone defenders read the QB's eyes** (look direction) and bite on pump fakes and play action. This is the main reason first person matters for gameplay.
+- Runs: the QB hands off automatically and you watch from your eyes. QB Sneak / QB Draw you carry yourself.
+
+## Architecture quick map
+
+- `js/sim/play.js`: one live play. Player entities, steering, blocking pairs (`pass` / `drive` / `run`), man coverage via lagged receiver history, zone drops, ball flight, catch/INT/deflect, tackles, fumbles.
+- `js/sim/playbook.js`: formations (gun, under, pistol, trips, bunch, empty), route tree, plays, coverages + alignment.
+- `js/game/rules.js`: downs, scoring, clock, kicks, opponent-drive sim, quarters/OT.
+- `js/main.js`: renderer, camera, input, flow state machine (`menu | playcall | presnap | live | result | modal | paused`).
+- Units are **yards**. Offense always drives toward **-z**; own goal line z=+50, opponent's z=-50.
+
+## Gotchas
+
+- Serve with `python3 serve.py` (no-cache headers). Plain `python -m http.server` let the browser keep stale ES modules.
+- Per-play flags must be reset in `PlaySim.setup()`. Forgetting `rushing` once caused blitzes on nearly every snap.
+- Blocker/rusher pair placement: the blocker must sit on the QB side of the pair.
+- `collide()` sanitises NaN positions. One bad number used to spread to all 22 players through collisions.
+
+## Testing
+
+`window.__qb` exposes hooks: `start()`, `pickId(id)`, `menu(cat, sub)`, `snap()`, `step(seconds)` (fixed-step sim that works even when the tab is hidden), `throwAt(x, z, power)`, `look(yaw, pitch)`, `pause()/resume()`, `shot(name)` (POSTs a canvas JPEG; needs a debug receiver). Balance has been checked with scripted batches of 40–90 plays per change.
+
+## Not done yet / ideas
+
+- Replay camera after big plays; more celebration/tackle animations (stage 5 polish).
+- Screens, RPOs, QB rollouts; audibling individual routes.
+- Player-model art pass (currently clean but blocky).
+- Not yet verified with a real mouse at full frame rate. Tune aim sensitivity / pass-rush speed after real play.
+- Possible mild arc assist for long throws if "aim high" feels bad.
+- Other positions (the original idea: play as any position in first person).
