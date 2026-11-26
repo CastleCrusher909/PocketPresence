@@ -244,12 +244,20 @@ export class Markers {
     this.routes.visible = o > 0.01;
   }
   // dist: yards from the QB to the landing spot (drives how prominent the upright target is)
-  setAim(x, z, visible, color = '#ffffff', scale = 1, dist = 20) {
+  // fromX/fromZ: where the QB is standing (the ring tilts toward him on deep throws)
+  setAim(x, z, visible, color = '#ffffff', scale = 1, dist = 20, fromX = x, fromZ = z + 10) {
     this.aim.visible = visible;
     if (!visible) return;
     this.aim.position.set(x, 0.05, z);
     for (const k of ['ring', 'fill', 'tick', 'pulse', 'beacon', 'reticle']) this.aimMats[k].color.set(color);
     this.aimSpot.scale.setScalar(scale);
+    // Seen from eye height, a flat ring far away is almost edge-on. Tilt it up toward the QB
+    // as distance grows (flat under ~15 yds, ~55 deg by ~50 yds). It stays centered on the landing
+    // spot; the marker draws over the turf, so the lower half still shows.
+    const tk = Math.min(1, Math.max(0, (dist - 15) / 35));
+    const tilt = tk * 0.95;
+    this.aimSpot.rotation.order = 'YXZ';
+    this.aimSpot.rotation.set(tilt, Math.atan2(fromX - x, fromZ - z), 0);
     // the upright target is for deep throws only, where the flat ring is seen almost edge-on:
     // hidden under ~18 yds, fading in to full by ~28 yds, sized to stay similar on screen
     const k = Math.min(1, Math.max(0, (dist - 18) / 10));

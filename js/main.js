@@ -622,7 +622,7 @@ function update(dt) {
     const a = previewLanding(charge);
     aimYds = Math.hypot(a.x - qb.x, a.z - qb.z);
     const col = charge < 0.4 ? '#ffffff' : charge < 0.75 ? '#f5c518' : '#ff8a3d';
-    markers.setAim(a.x, a.z, true, col, clamp(aimYds / 16, 0.55, 3), aimYds);  // small up close, grows downfield
+    markers.setAim(a.x, a.z, true, col, clamp(aimYds / 16, 0.55, 3), aimYds, qb.x, qb.z);  // small up close, grows downfield
   } else markers.setAim(0, 0, false);
 
   // ---- crowd / stadium ----
