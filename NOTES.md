@@ -56,6 +56,11 @@ Tokens live at the top of `css/style.css`. Rules:
 - Start menu: centered title screen (built from a ChatGPT brief James supplied). Small gold kicker over a one-line title, a broadcast matchup bar with a small VS, one settings bar (5 equal columns; a clean 3 + 2 below 1060px; 2 columns on phones, with the slider spanning the row), custom selects with a chevron, a slider box that shows the value, smaller KICK OFF / PLAY A FRIEND buttons with a lift on hover, and a keycap controls guide (static markup in `index.html`, not built in JS). An edge-darkening gradient sits over the live stadium, and the backdrop camera is a slow, high drift behind the offense (`state === 'menu'` in `renderFrame`; it used to sit inside the center's helmet). **Tried and rejected:** a left-side panel menu modeled on Stihball, which James reverted.
 - Pause screen: left column = score + menu list, right column = settings (segmented difficulty, gold slider, switches). In-game panels hide while paused; the score bug stays visible.
 
+## Hosting
+
+- Live at **https://pocketpresence.pages.dev** (Cloudflare Pages, connected to GitHub `CastleCrusher909/PocketPresence`, renamed from `Pocket-Presence` 2026-11-26). Every push to `main` redeploys; other branches get preview URLs. No build step: framework preset None, output directory `/`.
+- Chosen over Render (James's Riffdle is there): Render's free Hobby workspace only includes 5 GB/month bandwidth shared across services, and Riffdle already uses ~600 of the 750 free instance hours, leaving no room for a future multiplayer server.
+
 ## Architecture quick map
 
 - `js/sim/play.js`: one live play. Player entities, steering, blocking pairs (`pass` / `drive` / `run`), man coverage via lagged receiver history, zone drops, ball flight, catch/INT/deflect, tackles, fumbles.
@@ -107,3 +112,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Positions picked on the start menu (change in pause settings only); computer QB targets a human receiver much more; single player asks play-or-simulate on every opponent drive.
 - 2026-11-26: Reverted the left-panel start menu. Centered menu redesign instead: smaller title, broadcast matchup, even settings bar that wraps cleanly, slider value readout, smaller animated buttons, keycap controls guide, edge gradient, drifting backdrop camera.
 - 2026-11-26: Opponent drives are chosen once (menu + pause switch) instead of a prompt every drive. Fixed the prompt appearing when the ball was actually coming back to you. Settings bar now has 6 items (6 across / 3 + 3 / 2 columns). `__qb.proceed(out)` test hook.
+- 2026-11-26: Hosted on Cloudflare Pages (pocketpresence.pages.dev); repo renamed to PocketPresence; tab title and README updated for any-position play.

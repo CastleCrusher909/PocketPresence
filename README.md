@@ -1,8 +1,10 @@
-# Pocket Presence: first-person QB football
+# Pocket Presence: first-person football
 
-A browser football game where you *are* the quarterback: true first-person view, 11-on-11, real formations, pass-rush/blocking AI, man and zone coverage, and full game rules. Three.js, plain ES modules, no build step.
+**Play it: https://pocketpresence.pages.dev**
 
-## Run it
+A browser football game played in true first person at any position (QB, RB, WR, OL, or anyone on defense): 11-on-11, real formations, pass-rush/blocking AI, man and zone coverage, and full game rules. Three.js, plain ES modules, no build step.
+
+## Run it locally
 
 ```bash
 python3 serve.py
