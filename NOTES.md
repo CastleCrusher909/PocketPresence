@@ -1,6 +1,7 @@
 # Dev notes
 
 Running log of design decisions, gotchas and next steps. README.md covers how to run and play.
+**Keep this file updated with every change** (see CLAUDE.md).
 
 ## Design decisions (agreed with James)
 
@@ -11,6 +12,16 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Play calling is Madden-style:** RUN / PASS / PLAY ACTION / SPECIAL TEAMS (Q/E), then sub-categories (A/D), then plays (1–9, 0). On 4th down it opens on Special Teams. Tree is `PLAY_CATEGORIES` + `PLAYS` in `js/sim/playbook.js`.
 - **Zone defenders read the QB's eyes** (look direction) and bite on pump fakes and play action. This is the main reason first person matters for gameplay.
 - Runs: the QB hands off automatically and you watch from your eyes. QB Sneak / QB Draw you carry yourself.
+
+## UI design system (merged to main 2026-11-26)
+
+Tokens live at the top of `css/style.css`. Rules:
+- **Gold (`--gold`) only means selected / important.** Team navy/red only appear on team elements (score bug, badges, team-colored banner edges).
+- Type: Barlow Condensed for headings, labels and numbers (tabular numerals for clock/score); regular-width Barlow for small body text. Minimum text size 12px.
+- One corner radius (`--r: 3px`), one transition speed (`--t: 160ms`). The angled "broadcast cut" (`--cut`) is the signature detail and is only used on the score bug and the big-play banner.
+- Results: TDs, picks, turnovers and 20+ yard plays get the big slab banner (`#banner`). Routine plays get a small lower-third (`#notice`) with a colored edge (green gain, red bad, gold first down).
+- Landing marker = flat ring on the turf (dark halo, solid ring, tinted fill, ticks, pulse, soft ground glow), scaled small up close and larger downfield. On deep throws (fades in ~15→25 yds) a soft light beam rises from the spot, topped by a ▼ waypoint chevron that stays a constant size on screen. The chevron fades out whenever it is near the crosshair. Tried and rejected: tilting the ring toward the QB (looked like a floating sticker) and an upright reticle/dot. Power colors are white → gold → orange (green vanished on the turf).
+- Pause screen: left column = score + menu list, right column = settings (segmented difficulty, gold slider, switches). In-game panels hide while paused; the score bug stays visible.
 
 ## Architecture quick map
 
@@ -29,13 +40,19 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 
 ## Testing
 
-`window.__qb` exposes hooks: `start()`, `pickId(id)`, `menu(cat, sub)`, `snap()`, `step(seconds)` (fixed-step sim that works even when the tab is hidden), `throwAt(x, z, power)`, `look(yaw, pitch)`, `pause()/resume()`, `shot(name)` (POSTs a canvas JPEG; needs a debug receiver). Balance has been checked with scripted batches of 40–90 plays per change.
+`window.__qb` exposes hooks: `start()`, `pickId(id)`, `menu(cat, sub)`, `snap()`, `step(seconds)` (fixed-step sim that works even when the tab is hidden), `throwAt(x, z, power)`, `look(yaw, pitch)`, `pause()/resume()`, `hud` (e.g. `hud.banner(...)`), `preview(power)`, `shot(name)` (POSTs a canvas JPEG; needs a debug receiver). Balance has been checked with scripted batches of 40–90 plays per change.
 
 ## Not done yet / ideas
 
 - Replay camera after big plays; more celebration/tackle animations (stage 5 polish).
 - Screens, RPOs, QB rollouts; audibling individual routes.
 - Player-model art pass (currently clean but blocky).
-- Not yet verified with a real mouse at full frame rate. Tune aim sensitivity / pass-rush speed after real play.
-- Possible mild arc assist for long throws if "aim high" feels bad.
+- James has played it with a real mouse (Chrome, 2026-11-26) and the UI is approved. Still to tune from real play: aim sensitivity, pass-rush speed.
 - Other positions (the original idea: play as any position in first person).
+
+## Change log
+
+- 2026-11-26: First playable QB game (stages 1–4: stadium, 22 players, passing, AI, rules). Pushed to GitHub.
+- 2026-11-26: Pause menu, 6 formations, hold-for-power throws, play clock waits during play selection.
+- 2026-11-26: Throws leave exactly along the crosshair; run game, play action, kneel/spike; Madden-style play-call menu.
+- 2026-11-26: UI polish (design tokens, broadcast score bug, playbook cards, two-column pause screen, big-play banner vs lower-third). Landing marker iterated with James to: flat ring + deep-throw beam + ▼ chevron that hides near the crosshair.

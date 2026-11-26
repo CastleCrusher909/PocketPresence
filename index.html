@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pocket Presence — QB Football</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
   {
@@ -34,7 +34,8 @@
 
     <div id="tags"></div>
 
-    <div id="banner" class="hidden"><div class="b-head"></div><div class="b-sub"></div><div class="b-note"></div></div>
+    <div id="banner" class="hidden"><div class="b-kicker"></div><div class="b-head"></div><div class="b-sub"></div><div class="b-note"></div></div>
+    <div id="notice" class="hidden"><div class="n-head"></div><div class="n-sub"></div></div>
     <div id="prompt" class="hidden"></div>
     <div id="toast" class="hidden"></div>
 
@@ -42,11 +43,9 @@
     <div id="scorebug">
       <div class="sb-team home"><span class="sb-abbr"></span><span class="sb-score"></span></div>
       <div class="sb-team away"><span class="sb-abbr"></span><span class="sb-score"></span></div>
-      <div class="sb-cell sb-qtr"></div>
-      <div class="sb-cell sb-clock"></div>
-      <div class="sb-cell sb-down"></div>
-      <div class="sb-cell sb-spot"></div>
-      <div class="sb-cell sb-pc"></div>
+      <div class="sb-time"><span class="sb-qtr"></span><span class="sb-clock"></span></div>
+      <div class="sb-sit"><span class="sb-down"></span><span class="sb-spot"></span></div>
+      <div class="sb-pc"></div>
     </div>
 
     <!-- player card -->
@@ -108,7 +107,7 @@
       <table>
         <tr><td>Mouse</td><td>Look around (your eyes are the aim)</td></tr>
         <tr><td>Hold Left Click</td><td>Build throw power. The ball leaves exactly along your crosshair; power sets how fast. The ring on the field shows where it will come down. Throwing deep means aiming above your target</td></tr>
-        <tr><td>Release Left Click</td><td>Throw to the spot under the crosshair (aim at grass ahead of a receiver to lead him)</td></tr>
+        <tr><td>Release Left Click</td><td>Throw. Put the landing ring in front of a receiver to lead him</td></tr>
         <tr><td>Right Click</td><td>Cancel throw / pump fake</td></tr>
         <tr><td>W A S D</td><td>Drop back, step up, scramble</td></tr>
         <tr><td>Shift</td><td>Sprint</td></tr>
@@ -128,28 +127,37 @@
   </div>
 
   <div id="pause" class="hidden">
-    <div class="help-card pause-card">
-      <h2>PAUSED</h2>
-      <div id="pauseScore" class="pause-score"></div>
-      <div class="pause-actions">
-        <button class="btn primary" id="btnResume">RESUME</button>
-        <button class="btn" id="btnRestart">RESTART GAME</button>
-        <button class="btn" id="btnControls">CONTROLS</button>
-        <button class="btn" id="btnQuit">QUIT TO MENU</button>
+    <div class="pause-panel">
+      <div class="pause-left">
+        <div class="eyebrow">Game paused</div>
+        <div id="pauseScore" class="pause-score"></div>
+        <nav class="pause-menu" aria-label="Pause menu">
+          <button class="menu-item primary" id="btnResume"><span>Resume</span><kbd>Esc</kbd></button>
+          <button class="menu-item" id="btnControls"><span>Controls</span><kbd>H</kbd></button>
+          <button class="menu-item" id="btnRestart"><span>Restart game</span></button>
+          <button class="menu-item" id="btnQuit"><span>Quit to menu</span></button>
+        </nav>
       </div>
-      <h3>SETTINGS</h3>
-      <div class="pause-settings">
-        <label>Mouse sensitivity <span id="pSensVal"></span>
-          <input id="pSens" type="range" min="0.3" max="2.5" step="0.1" value="1">
-        </label>
-        <label>Difficulty
-          <select id="pDiff"><option value="rookie">Rookie</option><option value="pro">Pro</option><option value="allpro">All-Pro</option></select>
-        </label>
-        <label class="chk"><input type="checkbox" id="pSound" checked> Sound</label>
-        <label class="chk"><input type="checkbox" id="pTags" checked> Receiver tags</label>
-        <label class="chk"><input type="checkbox" id="pRoutes" checked> Route lines before the snap</label>
+      <div class="pause-right">
+        <div class="eyebrow">Settings</div>
+        <div class="set-row">
+          <div class="set-label">Difficulty</div>
+          <div class="segmented" id="pDiffSeg" role="radiogroup" aria-label="Difficulty">
+            <button role="radio" data-v="rookie">Rookie</button>
+            <button role="radio" data-v="pro">Pro</button>
+            <button role="radio" data-v="allpro">All-Pro</button>
+          </div>
+          <select id="pDiff" class="sr-only" tabindex="-1" aria-hidden="true"><option value="rookie">Rookie</option><option value="pro">Pro</option><option value="allpro">All-Pro</option></select>
+        </div>
+        <div class="set-row">
+          <div class="set-label">Mouse sensitivity <span id="pSensVal" class="set-value"></span></div>
+          <input id="pSens" class="slider" type="range" min="0.3" max="2.5" step="0.1" value="1" aria-label="Mouse sensitivity">
+          <div class="slider-ends"><span>Slow</span><span>Fast</span></div>
+        </div>
+        <label class="switch-row"><span>Sound</span><input type="checkbox" class="switch" id="pSound" checked></label>
+        <label class="switch-row"><span>Receiver tags</span><input type="checkbox" class="switch" id="pTags" checked></label>
+        <label class="switch-row"><span>Route lines before the snap</span><input type="checkbox" class="switch" id="pRoutes" checked></label>
       </div>
-      <div class="pause-foot">Esc / P to resume</div>
     </div>
   </div>
 
