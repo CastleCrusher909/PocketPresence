@@ -59,6 +59,7 @@ Tokens live at the top of `css/style.css`. Rules:
 ## Hosting
 
 - Live at **https://pocketpresence.pages.dev** (Cloudflare Pages, connected to GitHub `CastleCrusher909/PocketPresence`, renamed from `Pocket-Presence` 2026-11-26). Every push to `main` redeploys; other branches get preview URLs. No build step: framework preset None, output directory `/`.
+- Analytics: GoatCounter (cookie-free, same account as Riffdle), dashboard at **pocketpresence.goatcounter.com**. Script tag at the bottom of `index.html`; it ignores localhost. `track(name)` in `main.js` sends events: `kickoff-solo`, `kickoff-online` (host only, so an online game counts once), `game-finished`. Ad blockers can hide some visits.
 - Chosen over Render (James's Riffdle is there): Render's free Hobby workspace only includes 5 GB/month bandwidth shared across services, and Riffdle already uses ~600 of the 750 free instance hours, leaving no room for a future multiplayer server.
 
 ## Architecture quick map
@@ -113,3 +114,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: Reverted the left-panel start menu. Centered menu redesign instead: smaller title, broadcast matchup, even settings bar that wraps cleanly, slider value readout, smaller animated buttons, keycap controls guide, edge gradient, drifting backdrop camera.
 - 2026-11-26: Opponent drives are chosen once (menu + pause switch) instead of a prompt every drive. Fixed the prompt appearing when the ball was actually coming back to you. Settings bar now has 6 items (6 across / 3 + 3 / 2 columns). `__qb.proceed(out)` test hook.
 - 2026-11-26: Hosted on Cloudflare Pages (pocketpresence.pages.dev); repo renamed to PocketPresence; tab title and README updated for any-position play.
+- 2026-11-26: GoatCounter analytics (page views + kickoff/finished events).

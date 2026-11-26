@@ -183,8 +183,14 @@ function syncPauseUI() {
   document.getElementById('pPosDef').value = posPick.def;
 }
 
+// GoatCounter event (no-op locally or if the script is blocked). Online games are counted by the host only.
+function track(name) {
+  try { if (mp.role !== 'guest' && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: name, title: name, event: true }); } catch (e) { /* ignore */ }
+}
+
 function startGame() {
   audio.init();
+  track(mp.role === 'host' ? 'kickoff-online' : 'kickoff-solo');
   settings.quarterMinutes = +document.getElementById('optQuarter').value;
   settings.difficulty = document.getElementById('optDiff').value;
   settings.sensitivity = +document.getElementById('optSens').value;
@@ -563,6 +569,7 @@ function statLine() {
 
 function showFinal() {
   state = 'modal';
+  track('game-finished');
   if (mp.role === 'host') send({ t: 'final' });
   const mine = game.score[mp.myTeam], theirs = game.score[mp.myTeam === 'home' ? 'away' : 'home'];
   const w = mine > theirs ? 'VICTORY' : mine < theirs ? 'DEFEAT' : 'TIE GAME';
