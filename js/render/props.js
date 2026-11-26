@@ -189,21 +189,13 @@ export class Markers {
     this.aimBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8).translate(0, 0.65, 0), this.aimMats.beacon);
     this.aimBeacon.renderOrder = 7;
     this.aim.add(this.aimBeacon);
-    // upright reticle at catch height: always faces the camera, so it stays readable far downfield
+    // upright dot at catch height: always faces the camera, so it stays readable far downfield
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const g = c.getContext('2d');
-    const ringAt = (r, w, col) => { g.beginPath(); g.arc(64, 64, r, 0, Math.PI * 2); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
-    ringAt(44, 20, 'rgba(5,8,15,0.6)');
-    ringAt(44, 9, '#ffffff');
-    g.fillStyle = 'rgba(5,8,15,0.6)'; g.beginPath(); g.arc(64, 64, 11, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 6, 0, Math.PI * 2); g.fill();
-    for (let i = 0; i < 4; i++) {
-      g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 2);
-      g.fillStyle = 'rgba(5,8,15,0.6)'; g.fillRect(-5, -63, 10, 20);
-      g.fillStyle = '#ffffff'; g.fillRect(-2.5, -61, 5, 16);
-      g.restore();
-    }
+    // a simple dot: dark outline for contrast, solid center (tinted by power color)
+    g.fillStyle = 'rgba(5,8,15,0.65)'; g.beginPath(); g.arc(64, 64, 34, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 25, 0, Math.PI * 2); g.fill();
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     this.aimMats.reticle = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
@@ -265,7 +257,7 @@ export class Markers {
     this.aimReticle.visible = this.aimBeacon.visible = fade > 0.01;
     this.aimMats.reticle.opacity = fade;
     this.aimMats.beacon.opacity = 0.75 * fade;
-    this.aimReticle.scale.setScalar(Math.min(1.9, Math.max(0.6, dist * 0.055)));
+    this.aimReticle.scale.setScalar(Math.min(1.1, Math.max(0.4, dist * 0.03)));
     const ph = (performance.now() / 900) % 1;   // expanding pulse
     this.aimPulse.scale.setScalar(1 + ph * 0.7);
     this.aimMats.pulse.opacity = 0.65 * (1 - ph);
