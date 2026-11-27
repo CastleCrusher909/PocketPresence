@@ -301,6 +301,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .menu-keys kbd { min-width: 0; height: 24px; padding: 0 8px; gap: 5px; display: inline-flex; align-items: center; background: rgba(255,255,255,.1); color: var(--text); border: 1px solid var(--line-2); font-size: 12px; letter-spacing: .08em; }
 .menu-keys kbd svg { display: block; }
 .menu-guide { margin-top: 14px; padding: 8px 12px; background: rgba(10,17,30,.72); border-radius: var(--r); font: 600 14px/1 var(--body); color: var(--text); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 4px; transition: color var(--t); }
+.menu-legal { position: absolute; right: 16px; bottom: 12px; font: 600 12px/1 var(--body); color: var(--text-2); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
+.menu-legal:hover { color: var(--gold); text-decoration-color: var(--gold); }
 .menu-guide:hover { color: var(--gold); text-decoration-color: var(--gold); }
 /* ---------- sliders + switches (shared) ---------- */
 .slider, .opts input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; }

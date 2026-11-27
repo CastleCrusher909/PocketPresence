@@ -1,0 +1,8 @@
+# Internal project files: send them to the homepage instead of serving them.
+/NOTES.md      /  301
+/CLAUDE.md     /  301
+/README.md     /  301
+/serve.py      /  301
+/.gitignore    /  301
+/.claude/*     /  301
+/.logo-drafts/*  /  301
