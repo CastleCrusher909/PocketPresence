@@ -3,5 +3,7 @@ Allow: /
 Disallow: /NOTES.md
 Disallow: /CLAUDE.md
 Disallow: /serve.py
+Disallow: /README.md
+Disallow: /.logo-drafts/
 
 Sitemap: https://pocketpresence.pages.dev/sitemap.xml
