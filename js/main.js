@@ -188,8 +188,13 @@ function track(name) {
   try { if (mp.role !== 'guest' && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: name, title: name, event: true }); } catch (e) { /* ignore */ }
 }
 
+// Keyword-rich <title> stays in the HTML for Google; the tab shows just the name during a game.
+const MENU_TITLE = document.title;
+const GAME_TITLE = 'Pocket Presence';
+
 function startGame() {
   audio.init();
+  document.title = GAME_TITLE;
   track(mp.role === 'host' ? 'kickoff-online' : 'kickoff-solo');
   settings.quarterMinutes = +document.getElementById('optQuarter').value;
   settings.difficulty = document.getElementById('optDiff').value;
@@ -220,6 +225,7 @@ function quitToMenu() {
   hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   hud.show(false);
   menu.classList.remove('hidden');
+  document.title = MENU_TITLE;
   state = 'menu';
   game = null;
   setupDisplayFormation();
