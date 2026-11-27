@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pocket Presence: Free First-Person Football Game in Your Browser</title>
-  <meta name="description" content="Play football in true first person in your browser. Throw from the pocket as QB, run routes, block or play defense. Free, no download, solo or with a friend.">
+  <meta name="description" content="Play football in true first person in your browser. Throw from the pocket as QB, run routes, block or play defense. Free, no download, solo or with friends.">
   <link rel="canonical" href="https://pocketpresence.pages.dev/">
   <meta name="theme-color" content="#0a111e">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Pocket Presence">
   <meta property="og:title" content="Pocket Presence: First-Person Football">
-  <meta property="og:description" content="Free browser football game played in true first person. Play QB, receiver, lineman or defense, solo or against a friend.">
+  <meta property="og:description" content="Free browser football game played in true first person. Play QB, receiver, lineman or defense, solo or with friends online.">
   <meta property="og:url" content="https://pocketpresence.pages.dev/">
   <meta property="og:image" content="https://pocketpresence.pages.dev/og-image.jpg">
   <meta property="og:image:width" content="1200">
@@ -26,7 +26,7 @@
     "@type": "VideoGame",
     "name": "Pocket Presence",
     "url": "https://pocketpresence.pages.dev/",
-    "description": "A free first-person American football game that runs in the browser. Play quarterback, running back, receiver, lineman or any defensive position, against the computer or a friend online.",
+    "description": "A free first-person American football game that runs in the browser. Play quarterback, running back, receiver, lineman or any defensive position, against the computer or with friends online.",
     "genre": ["Sports", "American football"],
     "gamePlatform": "Web browser",
     "applicationCategory": "Game",
@@ -149,7 +149,7 @@
           <div class="eyebrow">Host</div>
           <button id="btnHost" class="btn">CREATE GAME</button>
           <div id="mpCode" class="mp-code" aria-live="polite"></div>
-          <div id="mpHostStatus" class="mp-status">You play the Harbor Hawks. Uses the quarter length and difficulty above.</div>
+          <div id="mpHostStatus" class="mp-status">Anyone with the code can join, as many as you like. Uses the quarter length and difficulty above.</div>
         </div>
         <div class="mp-col">
           <div class="eyebrow">Join</div>
@@ -157,8 +157,26 @@
             <input id="mpCodeIn" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
             <button id="btnJoin" class="btn primary">JOIN</button>
           </div>
-          <div id="mpJoinStatus" class="mp-status">You play the Prairie Blaze.</div>
+          <div id="mpJoinStatus" class="mp-status">You'll pick a team and positions in the lobby.</div>
         </div>
+      </div>
+      <div id="mpLobby" class="mp-lobby hidden" aria-live="polite">
+        <div class="lb-head">
+          <div><div class="eyebrow">Room code</div><div id="lbCode" class="mp-code"></div></div>
+          <div id="lbStatus" class="mp-status"></div>
+        </div>
+        <div class="lb-teams">
+          <div class="lb-team home"><div class="lb-team-name">HARBOR HAWKS</div><ul id="lbHome"></ul></div>
+          <div class="lb-team away"><div class="lb-team-name">PRAIRIE BLAZE</div><ul id="lbAway"></ul></div>
+        </div>
+        <div class="lb-you">
+          <label>Your name <input id="lbName" maxlength="14" autocomplete="off" spellcheck="false"></label>
+          <div class="lb-field"><span>Team</span><div class="segmented" id="lbTeam" role="radiogroup" aria-label="Team"><button role="radio" data-t="home">Hawks</button><button role="radio" data-t="away">Blaze</button></div></div>
+          <label>Offense <select id="lbOff"></select></label>
+          <label>Defense <select id="lbDef"></select></label>
+        </div>
+        <div class="lb-note">The QB calls the plays on offense and the Mike linebacker calls them on defense. The computer plays every open position.</div>
+        <div class="lb-actions"><button id="lbStart" class="btn primary">KICK OFF</button><button id="lbLeave" class="btn">LEAVE</button></div>
       </div>
       <ul class="menu-keys" id="menuHelp" aria-label="Controls">
         <li><kbd>W A S D</kbd><span>Move</span></li>

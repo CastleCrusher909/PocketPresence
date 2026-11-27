@@ -88,8 +88,15 @@ const rec = { frames: [], marks: [] };
 let rp = null;
 
 // ------------------------------------------------------------------ multiplayer state
-// role: solo | host | guest. The host runs the real game; the guest sends inputs and draws snapshots.
-const mp = { role: 'solo', link: null, myTeam: 'home', remotePos: { off: 'QB', def: 'MLB' }, remoteIn: { mx: 0, mz: 0, sprint: false, yaw: 0 }, sendT: 0, menuOpen: false, awaitingPAT: false, offSeen: 'home', specInit: false };
+// role: solo | host | guest. The host runs the real game; guests send inputs and draw snapshots.
+// A room holds any number of players (up to 10 a team). Each picks a team plus an offense and a
+// defense position; nobody shares a position with a teammate, and the computer plays every open spot.
+// roster: [{ id, name, team, off, def, ingame }], kept by the host and mirrored to every guest.
+// playKeys: { id: position key } frozen for the current play (changes apply from the next play).
+const mp = {
+  role: 'solo', link: null, links: new Map(), myId: 'h', nextId: 2, roster: [], playKeys: {}, callers: {}, lastSeen: {},
+  myTeam: 'home', remoteIn: {}, sendT: 0, menuOpen: false, awaitingPAT: null, offSeen: 'home', specInit: false,
+};
 const isMP = () => mp.role !== 'solo';
 // is the local player the QB on this play?
 // ---- positions: you can play any position on either side
@@ -112,6 +119,7 @@ for (const sel of document.querySelectorAll('select.pos-select')) {
   sel.innerHTML = list.map(([k]) => `<option value="${k}">${POS_NAMES[k]}</option>`).join('');
   sel.value = posPick[sel.dataset.side];
   sel.addEventListener('change', () => {
+    if (isMP() && sel.closest('#pause')) { requestChange({ [sel.dataset.side]: sel.value }); return; }   // online: the host checks it's free
     posPick[sel.dataset.side] = sel.value;
     for (const other of document.querySelectorAll(`select.pos-select[data-side="${sel.dataset.side}"]`)) other.value = sel.value;
   });
@@ -124,18 +132,35 @@ function readMenuPositions() {
 const localSide = () => (!game || game.off === mp.myTeam ? 'off' : 'def');
 const localKey = () => posPick[localSide()];
 const localIsQB = () => localSide() === 'off' && localKey() === 'QB';
-const remoteSide = () => (localSide() === 'off' ? 'def' : 'off');
-const remoteKey = () => mp.remotePos[remoteSide()];
-// who controls each side: 'local', 'remote' (online friend) or undefined (computer)
+// ---- room roster
+const MAX_PER_TEAM = 10;
+const rosterMe = () => mp.roster.find((p) => p.id === mp.myId);
+const playersOn = (team) => mp.roster.filter((p) => p.team === team && p.ingame);
+const nameOf = (id) => (mp.roster.find((p) => p.id === id) || {}).name || 'A player';
+const posFree = (team, side, pos, exceptId) => !mp.roster.some((p) => p.team === team && p.id !== exceptId && p[side] === pos);
+const firstFree = (team, side, exceptId) => (side === 'off' ? OFF_POSITIONS : DEF_POSITIONS).map((x) => x[0]).find((k) => posFree(team, side, k, exceptId));
+// Who calls each side's play: the QB on offense, the Mike linebacker on defense, otherwise the
+// first player on that team. Returns { off: id, def: id } (missing = the computer calls it).
+// Solo games use the same shape with your own id.
 function humanSides() {
-  const s = { [localSide()]: 'local' };
-  if (isMP()) s[remoteSide()] = 'remote';
+  if (!isMP()) return { [localSide()]: mp.myId };
+  const s = {};
+  for (const side of ['off', 'def']) {
+    const list = playersOn(side === 'off' ? game.off : game.def);
+    const lead = list.find((p) => p[side] === (side === 'off' ? 'QB' : 'MLB')) || list[0];
+    if (lead) s[side] = lead.id;
+  }
   return s;
 }
-// kept for the older single-QB code paths
-const localOffense = () => localIsQB();
-const remoteOffense = () => mp.role === 'host' && !!game && remoteSide() === 'off' && remoteKey() === 'QB';
-const send = (m) => { if (mp.link) mp.link.send(m); };
+const amCaller = (side) => !!game && humanSides()[side] === mp.myId;
+// the position a player has on this play
+const playKeyOf = (p) => mp.playKeys[p.id] || (p.team === game.off ? p.off : p.def);
+// guest -> host, or host -> every guest
+const send = (m) => {
+  if (mp.role === 'guest') { if (mp.link) mp.link.send(m); }
+  else if (mp.role === 'host') for (const l of mp.links.values()) l.send(m);
+};
+const sendTo = (id, m) => { const l = mp.links.get(id); if (l) l.send(m); };
 const myStats = () => (game.statsBy ? game.statsBy[mp.myTeam] : game.stats);
 const canThrowLocal = () => (mp.role === 'guest' ? sim.netCanThrow : sim.canThrow());
 
@@ -189,8 +214,9 @@ function syncPauseUI() {
   pReplays.checked = settings.replays !== false;
   pDrives.checked = settings.oppDrives !== 'sim';
   document.getElementById('pDrivesRow').classList.toggle('hidden', isMP());   // online, both sides are always human
-  document.getElementById('pPosOff').value = posPick.off;
-  document.getElementById('pPosDef').value = posPick.def;
+  const me = isMP() && rosterMe();
+  document.getElementById('pPosOff').value = me ? me.off : posPick.off;
+  document.getElementById('pPosDef').value = me ? me.def : posPick.def;
 }
 
 // GoatCounter event (no-op locally or if the script is blocked). Online games are counted by the host only.
@@ -213,18 +239,23 @@ function startGame() {
   settings.sensitivity = +document.getElementById('optSens').value;
   settings.oppDrives = document.getElementById('optDrives').value;
   readMenuPositions();
+  if (isMP()) { const me = rosterMe(); if (me) { posPick.off = me.off; posPick.def = me.def; } }
   sim.diff = DIFFICULTY[settings.difficulty];
   game = new Game(settings);
   pcCat = 1; pcSub = [0, 0, 0, 0];
   menu.classList.add('hidden');
   hud.show(true);
-  if (mp.role === 'host') send({ t: 'start', quarterMinutes: settings.quarterMinutes });
+  if (mp.role === 'host') {                     // everyone in the lobby kicks off together
+    for (const p of mp.roster) p.ingame = true;
+    send(startMsg());
+    broadcastRoster();
+  }
   applyPossession();
   showModal({
     kicker: 'OPENING KICKOFF',
     title: `${TEAMS.home.name.toUpperCase()} RECEIVE`,
     body: isMP()
-      ? `Touchback. ${TEAMS.home.name} start at their 25; ${TEAMS.away.name} get the ball after them.`
+      ? `Touchback. ${TEAMS.home.name} start at their 25; ${TEAMS.away.name} get the ball after them.<br><span style="color:#a9b3c4">The QB calls the offense's plays and the Mike linebacker calls the defense (or the team's first player if nobody has that spot).</span>`
       : `Touchback. You start at your own 25.<br><span style="color:#a9b3c4">Tip: zone defenders read your eyes, so look them off before you throw.</span>`,
     actions: [{ label: 'TAKE THE FIELD', key: 'Enter', run: () => { hideModal(); game.startPossession(25); toPlaycall(); } }],
   });
@@ -245,6 +276,7 @@ function goFullscreen() {
 function quitToMenu() {
   closePauseUI();
   mpLeave();
+  renderLobby();
   hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   hud.show(false);
   menu.classList.remove('hidden');
@@ -287,7 +319,7 @@ function applyPossession() {
 // sim.setup + tell the guest which play/spot so it can draw routes and tags.
 function simSetup(opts) {
   sim.setup(opts);
-  if (mp.role === 'host' && game) send({ t: 'setup', play: opts.play.id, bx: opts.bx, losZ: opts.losZ, cov: sim.covInfo.key, g: gameSnap(), presnap: !!opts.presnap });
+  if (mp.role === 'host' && game) send({ t: 'setup', play: opts.play.id, bx: opts.bx, losZ: opts.losZ, cov: sim.covInfo.key, g: gameSnap(), presnap: !!opts.presnap, keys: opts.presnap ? mp.playKeys : undefined });
 }
 function setupDisplayFormation() {
   const yard = game ? game.ballYard : 25;
@@ -311,17 +343,27 @@ function toPlaycall(audible = false) {
   if (!audible) { game.playClock = 40; setupDisplayFormation(); call = { off: null, def: null }; }
   else call.off = null;
   hud.prompt(null);
+  mp.callers = {};
+  requestCalls(audible);
+}
+// Ask whoever calls each side for their call (the computer calls a side with no humans).
+// Also re-run when the roster changes mid play call (a caller left or a QB joined).
+function requestCalls(audible = false) {
+  if (state !== 'playcall') return;
   const sides = humanSides();
-  if (!sides.off) {                // the computer's offense
+  if (!sides.off && !call.off) {   // the computer's offense
     const c = cpuOffenseCall();
     if (c.kick) { (c.kick === 'punt' ? doPunt : doFG)(); return; }
     call.off = { play: c.play, pos: null };
   }
   if (!sides.def && !call.def) call.def = { cov: null, pos: null };   // computer picks the coverage in setup
   for (const side of ['off', 'def']) {
-    if (call[side]) continue;
-    if (sides[side] === 'local') openLocalCall(side, audible);
-    else if (sides[side] === 'remote') send({ t: 'pc', side, audible, g: gameSnap() });
+    if (call[side] || mp.callers[side] === sides[side]) continue;
+    if (mp.callers[side] === mp.myId) hud.hidePlaycall();             // the call moved away from us
+    else if (mp.callers[side]) sendTo(mp.callers[side], { t: 'pcClose' });
+    mp.callers[side] = sides[side];
+    if (sides[side] === mp.myId) openLocalCall(side, audible);
+    else if (sides[side]) sendTo(sides[side], { t: 'pc', side, audible, g: gameSnap() });
   }
   checkCalls();
 }
@@ -340,20 +382,29 @@ function checkCalls() {
   if (call.off && call.def) { beginPresnap(); return; }
   const mine = call[localSide()];
   if (mine) hud.prompt(`Waiting for ${TEAMS[localSide() === 'off' ? game.def : game.off].name} to call…`);
+  else if (isMP() && !amCaller(localSide())) hud.prompt(waitingText());
 }
+// "Waiting for Sam to call the play…" for teammates of the play caller
+function waitingText() {
+  const c = humanSides()[localSide()];
+  return c ? `Waiting for ${escapeHTML(nameOf(c))} to call the play…` : 'Waiting for the play call…';
+}
+const escapeHTML = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function beginPresnap() {
   hud.hidePlaycall();
   hud.prompt(null);
   const play = call.off.play;
   lastPlay = play;
-  simSetup({ play, bx: game.ballX, losZ: game.losZ, down: game.down, toGo: game.toGo, yardLine: game.ballYard, coverage: call.def.cov || undefined, presnap: true });
-  const keys = [];
+  // freeze who plays what for this play (roster changes apply from the next one)
   const sides = humanSides();
-  for (const side of ['off', 'def']) {
-    if (sides[side] === 'local') keys.push(posPick[side]);
-    if (sides[side] === 'remote') keys.push(mp.remotePos[side]);
+  if (isMP()) {
+    mp.playKeys = {};
+    for (const p of mp.roster) if (p.ingame) mp.playKeys[p.id] = p.team === game.off ? p.off : p.def;
+    const me = rosterMe();
+    if (me) { posPick.off = me.off; posPick.def = me.def; }
   }
-  sim.setHumans(keys);
+  simSetup({ play, bx: game.ballX, losZ: game.losZ, down: game.down, toGo: game.toGo, yardLine: game.ballYard, coverage: call.def.cov || undefined, presnap: true });
+  sim.setHumans(isMP() ? Object.values(mp.playKeys) : [posPick[localSide()]]);
   sim.fpKey = localKey();
   markers.setLOS(game.losZ);
   markers.setFirstDown(game.fdZ);
@@ -429,6 +480,7 @@ function pickCoverage(cov) {
 function doSnap() {
   if (state !== 'presnap') return;
   input.lock();
+  if (isMP() && localSide() === 'off' && !amCaller('off')) return;   // only the play caller snaps
   if (localSide() === 'def') {
     if (!isMP()) cpuSnapAt = Math.min(cpuSnapAt, time + 0.4 + Math.random() * 0.8);
     return;
@@ -498,8 +550,8 @@ function proceed(out) {
   }
 }
 
-function kickXP() { hideModal(); mp.awaitingPAT = false; const r = game.extraPoint(); showOutcome(r, 2); }
-function goForTwo() { hideModal(); mp.awaitingPAT = false; game.startConversion(); toPlaycall(); }
+function kickXP() { hideModal(); mp.awaitingPAT = null; const r = game.extraPoint(); showOutcome(r, 2); }
+function goForTwo() { hideModal(); mp.awaitingPAT = null; game.startConversion(); toPlaycall(); }
 function patChoice() {
   state = 'modal';
   input.unlock();
@@ -509,10 +561,10 @@ function patChoice() {
     if (game.quarter >= 4 && (behindBy === 2 || behindBy === 5) && Math.random() < 0.7) goForTwo(); else kickXP();
     return;
   }
-  if (offBy === 'remote') {        // the guest scored: they choose
-    mp.awaitingPAT = true;
-    hud.modal({ kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: scoreHTML() + `Waiting for ${TEAMS[game.off].name} to choose…`, actions: [] });
-    send({ t: 'pat', body: scoreHTML() });
+  if (offBy !== mp.myId) {         // a guest's team scored: their play caller chooses
+    mp.awaitingPAT = offBy;
+    showModal({ kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: scoreHTML() + `Waiting for ${escapeHTML(nameOf(offBy))} to choose…`, actions: [] });
+    sendTo(offBy, { t: 'pat', body: scoreHTML() });
     return;
   }
   showModal({
@@ -674,7 +726,7 @@ input.on('key', (code) => {
   }
   if (state === 'presnap') {
     if (code === 'Space') doSnap();
-    if (code === 'Tab' && localSide() === 'off') { if (mp.role === 'guest') send({ t: 'audible' }); else toPlaycall(true); }
+    if (code === 'Tab' && localSide() === 'off' && (!isMP() || amCaller('off'))) { if (mp.role === 'guest') send({ t: 'audible' }); else toPlaycall(true); }
     if (code === 'KeyR') { showRoutes = !showRoutes; }
     return;
   }
@@ -858,11 +910,11 @@ function update(dt) {
   if (state !== 'menu') updateLook(dt);
   else { yaw = Math.sin(time * 0.12) * 0.45; pitch = -0.05 + Math.sin(time * 0.09) * 0.03; }
 
-  // controls for every human-controlled player this play (you, plus your online friend)
+  // controls for every human-controlled player this play (you, plus everyone online)
   const ctrl = {};
   if (state !== 'menu' && game) {
     ctrl[localKey()] = qbControl(dt);
-    if (mp.role === 'host') ctrl[remoteKey()] = remoteCtrl();
+    if (mp.role === 'host') for (const p of mp.roster) if (p.id !== mp.myId && p.ingame) ctrl[playKeyOf(p)] = remoteCtrl(p);
   }
   switch (state) {
     case 'playcall':
@@ -1014,12 +1066,16 @@ function renderFrame(dt) {
       hud.prompt(null);
     } else if (state === 'presnap') {
       const def = localSide() === 'def';
-      const lead = touch ? '' : def
+      const snapper = !isMP() || amCaller('off');      // online, the offense's play caller snaps
+      const lead = !def && !snapper ? `${escapeHTML(nameOf(humanSides().off))} snaps the ball`
+        : touch ? '' : def
         ? (isMP() ? '' : '<kbd>SPACE</kbd> ready')
         : (input.locked ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible${isQB ? ' · <kbd>R</kbd> routes' : ''}` : '<kbd>SPACE</kbd> to snap and take control of your eyes');
       hud.prompt([lead, hint].filter(Boolean).join(' · ') || null);
     } else if (state === 'live' && !input.locked) {
       hud.prompt('<kbd>CLICK</kbd> to grab the mouse');
+    } else if (state === 'playcall' && isMP() && !hud.playcallOpen() && !call[localSide()] && !amCaller(localSide())) {
+      hud.prompt(waitingText());
     } else if (state !== 'playcall') hud.prompt(null);
   }
   if (touch) {
@@ -1038,8 +1094,8 @@ function renderFrame(dt) {
       mainLabel,
       canAct: !isQB || canThrowLocal(),
       canPump: live && isQB && canThrowLocal(),
-      snapLabel: presnap ? (def ? (isMP() ? null : 'READY') : 'SNAP') : null,
-      canAudible: presnap && !def,
+      snapLabel: presnap ? (def ? (isMP() ? null : 'READY') : (!isMP() || amCaller('off') ? 'SNAP' : null)) : null,
+      canAudible: presnap && !def && (!isMP() || amCaller('off')),
       canRoutes: presnap && isQB,
       routesOn: showRoutes,
       pausable: live || presnap,
@@ -1083,21 +1139,24 @@ function updateReplay(dt) {
 // Single player skips at once. Online, both players have to press skip (each press is a "ready" vote).
 function skipReplay() {
   if (mp.role === 'guest') { send({ t: 'skipReplay' }); mp.mySkip = true; return; }
-  if (mp.role === 'host') return voteSkip(mp.myTeam);
+  if (mp.role === 'host') return voteSkip(mp.myId);
   endReplay();
 }
-function voteSkip(team) {
+// online: the replay ends once every player in the game has pressed skip
+function voteSkip(id) {
   if (!rp) return;
-  rp.votes.add(team);
-  if (rp.votes.size >= 2) endReplay();
+  rp.votes.add(id);
+  const ids = mp.roster.filter((p) => p.ingame).map((p) => p.id);
+  if (ids.every((x) => rp.votes.has(x))) endReplay();
 }
 function replaySkipText() {
   if (!isMP()) return TK('<kbd>SPACE</kbd> skip', 'Tap to skip');
   const votes = mp.role === 'host' ? (rp ? [...rp.votes] : []) : (mp.replayVotes || []);
-  const mine = votes.includes(mp.myTeam) || (mp.role === 'guest' && mp.mySkip);
-  const theirs = votes.some((v) => v !== mp.myTeam);
-  if (mine) return 'Waiting for your friend…';
-  return theirs ? TK('Friend is ready · <kbd>SPACE</kbd> skip', 'Friend is ready · tap to skip') : TK('<kbd>SPACE</kbd> skip (both players)', 'Tap to skip (both players)');
+  const n = mp.roster.filter((p) => p.ingame).length;
+  const mine = votes.includes(mp.myId) || (mp.role === 'guest' && mp.mySkip);
+  const count = `${votes.length}/${n} ready`;
+  if (mine) return `Waiting for everyone · ${count}`;
+  return votes.length ? TK(`<kbd>SPACE</kbd> skip · ${count}`, `Tap to skip · ${count}`) : TK('<kbd>SPACE</kbd> skip (everyone)', 'Tap to skip (everyone)');
 }
 function endReplay() {
   if (state !== 'replay') return;
@@ -1152,10 +1211,10 @@ function spectatorCam(dt) {
   camera.lookAt(specLook);
 }
 
-// host: the guest's QB controls
-function remoteCtrl() {
-  const r = mp.remoteIn, q = sim.qb;
-  return { mx: r.mx || 0, mz: r.mz || 0, f: r.f || 0, sprint: !!r.sprint, lookYaw: r.yaw || 0, look: { x: q.x - Math.sin(r.yaw || 0) * 16, z: q.z - Math.cos(r.yaw || 0) * 16 } };
+// host: a guest's controls for their player
+function remoteCtrl(p) {
+  const r = mp.remoteIn[p.id] || {}, me = sim.by[playKeyOf(p)] || sim.qb, y = r.yaw || 0;
+  return { mx: r.mx || 0, mz: r.mz || 0, f: r.f || 0, sprint: !!r.sprint, lookYaw: y, look: { x: me.x - Math.sin(y) * 16, z: me.z - Math.cos(y) * 16 } };
 }
 function gameSnap() {
   const d = game.fieldGoalDistance();
@@ -1173,36 +1232,105 @@ function hostSend(dt) {
   mp.sendT = 0;
   send({ t: 's', st: state, n: sim.netState(), g: gameSnap(), cam: state === 'replay' && rp ? rp.cam : undefined, rv: state === 'replay' && rp ? [...rp.votes] : undefined });
 }
-function hostMsg(m) {
-  if (!game) return;
-  const rs = remoteSide();                     // the side the guest is on this play
-  const remoteQB = rs === 'off' && remoteKey() === 'QB';
+function hostMsg(m, id) {
+  mp.lastSeen[id] = performance.now();
+  if (m.t === 'ping') return;
+  if (m.t === 'bye') { const l = mp.links.get(id); if (l) l.close(); removePlayer(id); return; }
+  const p = mp.roster.find((x) => x.id === id);
+  // room messages (work in the lobby and mid-game)
   switch (m.t) {
-    case 'in': mp.remoteIn = m; break;
-    case 'pick':                               // guest's offensive call
-      if (state === 'playcall' && rs === 'off' && !call.off) {
-        const p = PLAYS.find((x) => x.id === m.id);
-        if (p) { mp.remotePos.off = m.pos || 'QB'; call.off = { play: p, pos: mp.remotePos.off }; checkCalls(); }
+    case 'hello': return addPlayer(id, m);
+    case 'want': if (p) wantChange(p, m); return;
+    case 'ready':                              // a late joiner jumps into the game in progress
+      if (p && game && !p.ingame) { p.ingame = true; sendTo(id, startMsg()); broadcastRoster(); hud.toast(`${p.name} joined the ${TEAMS[p.team].name}`, 1800); requestCalls(); }
+      return;
+  }
+  if (!game || !p || !p.ingame) return;
+  const side = p.team === game.off ? 'off' : 'def';
+  const key = mp.playKeys[id] || (side === 'off' ? p.off : p.def);
+  const callers = humanSides();
+  const offCaller = callers.off === id, defCaller = callers.def === id;
+  const isQB = side === 'off' && key === 'QB';
+  switch (m.t) {
+    case 'in': mp.remoteIn[id] = m; break;
+    case 'pick':                               // offensive call (from the offense's play caller)
+      if (state === 'playcall' && offCaller && !call.off) {
+        const pl = PLAYS.find((x) => x.id === m.id);
+        if (pl) { call.off = { play: pl, pos: p.off }; checkCalls(); }
       }
       break;
-    case 'dpick':                              // guest's defensive call
-      if (state === 'playcall' && rs === 'def' && !call.def) { mp.remotePos.def = m.pos || 'MLB'; call.def = { cov: m.cov, pos: mp.remotePos.def }; checkCalls(); }
+    case 'dpick':                              // defensive call
+      if (state === 'playcall' && defCaller && !call.def) { call.def = { cov: m.cov, pos: p.def }; checkCalls(); }
       break;
-    case 'kick': if (rs === 'off' && state === 'playcall') (m.what === 'punt' ? doPunt : doFG)(); break;
-    case 'snap': if (rs === 'off') doSnapNow(); break;
-    case 'audible': if (rs === 'off' && state === 'presnap') toPlaycall(true); break;
+    case 'kick': if (offCaller && state === 'playcall') (m.what === 'punt' ? doPunt : doFG)(); break;
+    case 'snap': if (offCaller) doSnapNow(); break;
+    case 'audible': if (offCaller && state === 'presnap') toPlaycall(true); break;
     case 'throw':
-      if (remoteQB && sim.canThrow()) {
+      if (isQB && sim.canThrow()) {
         const d = new THREE.Vector3(m.dir[0], m.dir[1], m.dir[2]).normalize();
         const from = new THREE.Vector3(sim.qb.x, 1.93, sim.qb.z).addScaledVector(d, 0.5);
         sim.throwBall(from, d, clamp(m.power, 0, 1));
       }
       break;
-    case 'pump': if (remoteQB) sim.pumpFake(); break;
-    case 'act': if (state === 'live') sim.humanAct(remoteKey()); break;
-    case 'patChoice': if (mp.awaitingPAT) (m.v === 'two' ? goForTwo : kickXP)(); break;
-    case 'skipReplay': if (state === 'replay') voteSkip(mp.myTeam === 'home' ? 'away' : 'home'); break;
+    case 'pump': if (isQB) sim.pumpFake(); break;
+    case 'act': if (state === 'live') sim.humanAct(key); break;
+    case 'patChoice': if (mp.awaitingPAT === id) (m.v === 'two' ? goForTwo : kickXP)(); break;
+    case 'skipReplay': if (state === 'replay') voteSkip(id); break;
   }
+}
+
+// ---- room management (host)
+const cleanName = (n, fallback) => (String(n || '').replace(/[^\w .'-]/g, '').trim().slice(0, 14) || fallback);
+const startMsg = () => ({ t: 'start', quarterMinutes: settings.quarterMinutes, g: gameSnap() });
+function broadcastRoster() {
+  send({ t: 'roster', roster: mp.roster, started: !!game });
+  onRosterChange();
+}
+function addPlayer(id, m) {
+  if (mp.roster.some((p) => p.id === id)) return;
+  const count = (t) => mp.roster.filter((p) => p.team === t).length;
+  let team = count('away') <= count('home') ? 'away' : 'home';
+  if (count(team) >= MAX_PER_TEAM) team = team === 'home' ? 'away' : 'home';
+  if (count(team) >= MAX_PER_TEAM) { sendTo(id, { t: 'full' }); return; }
+  const p = { id, name: cleanName(m.name, `Player ${mp.roster.length + 1}`), team, off: null, def: null, ingame: false };
+  p.off = OFF_POSITIONS.some((x) => x[0] === m.off) && posFree(team, 'off', m.off, id) ? m.off : firstFree(team, 'off', id);
+  p.def = DEF_POSITIONS.some((x) => x[0] === m.def) && posFree(team, 'def', m.def, id) ? m.def : firstFree(team, 'def', id);
+  mp.roster.push(p);
+  broadcastRoster();
+  if (game) hud.toast(`${p.name} is in the lobby`, 1600);
+}
+// a player asks to change name, team or positions (the host checks nobody on that team has them)
+function wantChange(p, m) {
+  if (m.name !== undefined) p.name = cleanName(m.name, p.name);
+  if (m.team && m.team !== p.team && (!game || !p.ingame) && (m.team === 'home' || m.team === 'away')) {
+    if (mp.roster.filter((x) => x.team === m.team).length < MAX_PER_TEAM) {
+      p.team = m.team;
+      if (!posFree(p.team, 'off', p.off, p.id)) p.off = firstFree(p.team, 'off', p.id);
+      if (!posFree(p.team, 'def', p.def, p.id)) p.def = firstFree(p.team, 'def', p.id);
+    }
+  }
+  if (m.off && OFF_POSITIONS.some((x) => x[0] === m.off) && posFree(p.team, 'off', m.off, p.id)) p.off = m.off;
+  if (m.def && DEF_POSITIONS.some((x) => x[0] === m.def) && posFree(p.team, 'def', m.def, p.id)) p.def = m.def;
+  broadcastRoster();
+  if (game) requestCalls();                    // a new QB / Mike may take over the play call
+}
+function removePlayer(id) {
+  const p = mp.roster.find((x) => x.id === id);
+  mp.links.delete(id);
+  delete mp.remoteIn[id];
+  if (!p) return;
+  mp.roster = mp.roster.filter((x) => x.id !== id);
+  broadcastRoster();
+  if (!game) return;
+  hud.toast(`${p.name} left the game`, 1800);
+  if (rp) voteSkip('__left');                  // the replay may now be waiting on nobody
+  if (mp.awaitingPAT === id) kickXP();
+  requestCalls();
+}
+// local changes (lobby controls, pause-menu positions) go through the same checks
+function requestChange(m) {
+  if (mp.role === 'host') { const me = rosterMe(); if (me) wantChange(me, m); }
+  else if (mp.role === 'guest') send({ t: 'want', ...m });
 }
 
 // guest: a stand-in for Game, filled from the host's snapshots
@@ -1218,18 +1346,43 @@ function makeGuestGame() {
   };
 }
 function guestMsg(m) {
+  mp.lastSeen.host = performance.now();
+  if (m.t === 'ping') return;
+  if (m.t === 'bye') { mpLost(); return; }
+  // until we're in the game, only room messages matter (not the plays of a game under way)
+  if (!game && !['welcome', 'full', 'roster', 'start'].includes(m.t)) return;
   // messages that change possession carry the game state, so act on it before the next snapshot
   if (m.g && game) { Object.assign(game, m.g); if (game.off !== mp.offSeen) applyPossession(); }
   switch (m.t) {
+    case 'welcome':                            // the host gave us an id: introduce ourselves
+      mp.myId = m.id;
+      send({ t: 'hello', name: mp.myName, off: posPick.off, def: posPick.def });
+      break;
+    case 'full':
+      setMpStatus('mpJoinStatus', 'That game is full (10 players a team).');
+      mpLeave(); renderLobby();
+      break;
+    case 'roster':
+      mp.roster = m.roster;
+      mp.started = m.started;
+      onRosterChange();
+      break;
+    case 'pcClose':
+      if (state === 'playcall') { hud.hidePlaycall(); hud.prompt(waitingText()); }
+      break;
     case 'start':
       settings.quarterMinutes = m.quarterMinutes;
       game = makeGuestGame();
+      if (m.g) Object.assign(game, m.g);
       pcCat = 1; pcSub = [0, 0, 0, 0];
       menu.classList.add('hidden');
       document.getElementById('mpPanel').classList.add('hidden');
       hud.hideModal(); hud.hidePlaycall(); hud.hideBanner();
       hud.show(true);
+      document.title = GAME_TITLE;
+      document.body.classList.add('ingame');
       state = 'modal';
+      onRosterChange();
       applyPossession();
       break;
     case 's':
@@ -1249,6 +1402,11 @@ function guestMsg(m) {
       if (!play || !game) return;
       sim.setup({ play, bx: m.bx, losZ: m.losZ, coverage: m.cov });
       lastPlay = play;
+      if (m.keys) {                            // this play's positions
+        mp.playKeys = m.keys;
+        const k = m.keys[mp.myId];
+        if (k) posPick[localSide()] = k;
+      }
       markers.setLOS(m.losZ);
       markers.setFirstDown(game.fdZ);
       sim.fpKey = localKey();
@@ -1304,44 +1462,141 @@ function guestUpdate(dt) {
 let mpRoom = null;
 function mpLeave() {
   if (mp.link) mp.link.close();
+  for (const l of mp.links.values()) l.close();
   if (mpRoom) mpRoom.cancel();
-  mp.link = null; mpRoom = null;
+  mp.link = null; mpRoom = null; mp.links = new Map();
   const was = mp.role;
-  mp.role = 'solo'; mp.myTeam = 'home'; mp.menuOpen = false; mp.awaitingPAT = false;
+  mp.role = 'solo'; mp.myId = 'h'; mp.roster = []; mp.playKeys = {}; mp.callers = {}; mp.remoteIn = {}; mp.started = false;
+  mp.myTeam = 'home'; mp.menuOpen = false; mp.awaitingPAT = null;
+  document.body.classList.remove('inroom', 'inroom-guest');
+  for (const sel of document.querySelectorAll('#pause select.pos-select')) fillPosSelect(sel, sel.dataset.side, null);
   if (was !== 'solo') {
     viewmodel.setTeam(TEAMS.home);
     sim.setColors(TEAMS.home, TEAMS.away);
     fieldGroup.rotation.y = stadium.group.rotation.y = 0;
     sim.fpKey = 'QB';
     mp.offSeen = 'home';
-    mp.remotePos = { off: 'QB', def: 'MLB' };
+    readMenuPositions();
   }
 }
 function mpLost() {
   if (!isMP()) return;
   mpLeave();
-  if (!game) { setMpStatus('mpHostStatus', 'Connection closed.'); setMpStatus('mpJoinStatus', 'Connection closed.'); return; }
+  renderLobby();
+  if (!game) { setMpStatus('mpHostStatus', 'Connection closed.'); setMpStatus('mpJoinStatus', 'The host closed the room or the connection dropped.'); return; }
   state = 'modal';
   input.unlock();
-  hud.modal({ kicker: 'ONLINE GAME', title: 'CONNECTION LOST', body: 'Your friend left or the connection dropped.', actions: [{ label: 'MAIN MENU', key: 'Enter', run: () => { hud.hideModal(); quitToMenu(); } }] });
+  hud.modal({ kicker: 'ONLINE GAME', title: 'CONNECTION LOST', body: 'The host left or the connection dropped.', actions: [{ label: 'MAIN MENU', key: 'Enter', run: () => { hud.hideModal(); quitToMenu(); } }] });
 }
+// Heartbeat: a closed tab or a dead phone connection doesn't always report itself, so everyone
+// pings every 2 s and anyone silent for 20 s is treated as gone (the host drops the player;
+// a guest whose host went quiet gets "Connection lost"). Closing the page says goodbye at once.
+const HEARTBEAT_MS = 2000, TIMEOUT_MS = 20000;
+setInterval(() => {
+  if (!isMP()) return;
+  const now = performance.now();
+  send({ t: 'ping' });
+  if (mp.role === 'host') {
+    for (const id of [...mp.links.keys()]) if (now - (mp.lastSeen[id] || now) > TIMEOUT_MS) { mp.links.get(id).close(); removePlayer(id); }
+  } else if (now - (mp.lastSeen.host || now) > TIMEOUT_MS) mpLost();
+}, HEARTBEAT_MS);
+window.addEventListener('pagehide', () => { if (isMP()) { send({ t: 'bye' }); mpLeave(); } });
 function setMpStatus(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+
+// ---- lobby (before kickoff, and for anyone who joins a game already under way)
+const lobby = {
+  el: document.getElementById('mpLobby'), code: document.getElementById('lbCode'), status: document.getElementById('lbStatus'),
+  home: document.getElementById('lbHome'), away: document.getElementById('lbAway'), name: document.getElementById('lbName'),
+  off: document.getElementById('lbOff'), def: document.getElementById('lbDef'), start: document.getElementById('lbStart'), leave: document.getElementById('lbLeave'),
+};
+// options for a position menu: taken spots say who has them and can't be picked
+function fillPosSelect(sel, side, me) {
+  const list = side === 'off' ? OFF_POSITIONS : DEF_POSITIONS;
+  const html = list.map(([k]) => {
+    const owner = me && mp.roster.find((p) => p.team === me.team && p.id !== me.id && p[side] === k);
+    return `<option value="${k}"${owner ? ' disabled' : ''}>${POS_NAMES[k]}${owner ? ` · ${escapeHTML(owner.name)}` : ''}</option>`;
+  }).join('');
+  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+  if (me) sel.value = me[side];
+}
+function onRosterChange() {
+  const me = rosterMe();
+  if (me) {
+    if (me.team !== mp.myTeam) { mp.myTeam = me.team; viewmodel.setTeam(TEAMS[me.team]); }
+    if (!game || !me.ingame) { posPick.off = me.off; posPick.def = me.def; }
+    for (const sel of document.querySelectorAll('select.pos-select')) if (sel.closest('#pause')) fillPosSelect(sel, sel.dataset.side, me);
+  }
+  renderLobby();
+}
+function renderLobby() {
+  const me = rosterMe();
+  const inLobby = isMP() && !!me && (!game || !me.ingame);
+  const waiting = mp.role === 'guest' && !me;            // connected, waiting for the host to add us
+  document.body.classList.toggle('inroom', inLobby || waiting);
+  document.body.classList.toggle('inroom-guest', mp.role === 'guest');
+  lobby.el.classList.toggle('hidden', !(inLobby || waiting));
+  if (!(inLobby || waiting)) return;
+  lobby.code.textContent = mp.code || '';
+  if (waiting) { lobby.status.textContent = 'Joining…'; return; }
+  for (const team of ['home', 'away']) {
+    const ul = team === 'home' ? lobby.home : lobby.away;
+    const list = mp.roster.filter((p) => p.team === team);
+    ul.innerHTML = list.length ? list.map((p) => `<li class="${p.id === mp.myId ? 'you' : ''}"><b>${escapeHTML(p.name)}${p.id === mp.myId ? ' (you)' : ''}${p.id === 'h' ? ' · host' : ''}</b><span>${posLabel(p.off)} · ${posLabel(p.def)}${p.ingame ? '' : game ? ' · in lobby' : ''}</span></li>`).join('')
+      : '<li class="empty">Computer</li>';
+  }
+  if (document.activeElement !== lobby.name) lobby.name.value = me.name;
+  document.querySelectorAll('#lbTeam button').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.t === me.team));
+    b.disabled = me.ingame || (b.dataset.t !== me.team && mp.roster.filter((p) => p.team === b.dataset.t).length >= MAX_PER_TEAM);
+  });
+  fillPosSelect(lobby.off, 'off', me);
+  fillPosSelect(lobby.def, 'def', me);
+  const n = mp.roster.length;
+  if (mp.role === 'host') {
+    lobby.start.textContent = 'KICK OFF';
+    lobby.start.classList.remove('hidden');
+    lobby.status.textContent = n > 1 ? `${n} players. Kick off when everyone's in; friends can still join later.` : 'Send the code to your friends. You can kick off any time; anyone who joins later picks a spot and jumps in.';
+  } else if (mp.started) {                               // a game is already under way
+    lobby.start.textContent = 'JOIN THE GAME';
+    lobby.start.classList.remove('hidden');
+    lobby.status.textContent = 'This game is under way. Pick a team and open positions, then jump in.';
+  } else {
+    lobby.start.classList.add('hidden');
+    lobby.status.textContent = 'Waiting for the host to kick off…';
+  }
+}
+lobby.name.addEventListener('keydown', (e) => e.stopPropagation());
+lobby.name.addEventListener('change', () => { mp.myName = lobby.name.value; requestChange({ name: lobby.name.value }); });
+lobby.off.addEventListener('change', () => requestChange({ off: lobby.off.value }));
+lobby.def.addEventListener('change', () => requestChange({ def: lobby.def.value }));
+document.querySelectorAll('#lbTeam button').forEach((b) => b.addEventListener('click', () => requestChange({ team: b.dataset.t })));
+lobby.leave.addEventListener('click', () => { mpLeave(); renderLobby(); setMpStatus('mpHostStatus', ''); setMpStatus('mpJoinStatus', ''); });
+lobby.start.addEventListener('click', () => {
+  audio.init();
+  if (mp.role === 'host' && !game) { if (mp.myName === undefined) requestChange({ name: lobby.name.value }); startGame(); return; }
+  if (mp.role === 'guest' && mp.started) { if (touch) goFullscreen(); send({ t: 'ready' }); lobby.status.textContent = 'Joining…'; }
+});
 
 document.getElementById('btnFriend').addEventListener('click', (e) => { const open = document.getElementById('mpPanel').classList.toggle('hidden') === false; e.currentTarget.setAttribute('aria-expanded', String(open)); });
 document.getElementById('btnHost').addEventListener('click', async () => {
   audio.init();
   if (mpRoom || isMP()) return;
   setMpStatus('mpHostStatus', 'Creating a room…');
+  readMenuPositions();
   try {
     mpRoom = await hostRoom();
-    document.getElementById('mpCode').textContent = mpRoom.code;
-    setMpStatus('mpHostStatus', 'Send this code to your friend. Waiting for them to join…');
-    const link = await mpRoom.waitForGuest();
-    mp.role = 'host'; mp.link = link; mp.myTeam = 'home';
-    link.onMessage(hostMsg);
-    link.onClose(mpLost);
-    setMpStatus('mpHostStatus', 'Connected!');
-    startGame();
+    mp.role = 'host'; mp.myId = 'h'; mp.code = mpRoom.code; mp.myTeam = 'home';
+    mp.roster = [{ id: 'h', name: cleanName(mp.myName, 'Player 1'), team: 'home', off: posPick.off, def: posPick.def, ingame: false }];
+    mpRoom.onGuest((link) => {
+      const id = `p${mp.nextId++}`;
+      mp.links.set(id, link);
+      link.onMessage((m) => hostMsg(m, id));
+      link.onClose(() => removePlayer(id));
+      mp.lastSeen[id] = performance.now();
+      link.send({ t: 'welcome', id });
+    });
+    setMpStatus('mpHostStatus', '');
+    onRosterChange();
   } catch (e) {
     mpRoom = null;
     setMpStatus('mpHostStatus', e.message);
@@ -1356,11 +1611,11 @@ document.getElementById('btnJoin').addEventListener('click', async () => {
   readMenuPositions();
   try {
     const link = await joinRoom(code);
-    mp.role = 'guest'; mp.link = link; mp.myTeam = 'away';
-    viewmodel.setTeam(TEAMS.away);
+    mp.role = 'guest'; mp.link = link; mp.myId = null; mp.code = code; mp.roster = []; mp.lastSeen.host = performance.now();
     link.onMessage(guestMsg);
     link.onClose(mpLost);
-    setMpStatus('mpJoinStatus', `Connected! You're the ${TEAMS.away.name}. Waiting for the host to kick off…`);
+    setMpStatus('mpJoinStatus', '');
+    renderLobby();
   } catch (e) {
     setMpStatus('mpJoinStatus', e.message);
   }

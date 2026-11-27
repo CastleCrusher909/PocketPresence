@@ -37,6 +37,20 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - In multiplayer, Esc opens the menu but play keeps going (`mp.menuOpen`); Restart is hidden; quitting or a dropped connection shows "Connection lost".
 - Halftime: the Blaze receive. Overtime: the Hawks start.
 
+## Room games: any number of players (2026-11-27)
+
+Replaces "one host vs one guest" (the QB vs QB section above still describes the possession flow, cameras and snapshots, which are unchanged).
+
+- **James's picks:** the team's **QB calls the offense** (and snaps / audibles); the **Mike linebacker calls the defense**. If nobody on that team has the spot, the team's first player (roster order) calls it; a team with no humans is the computer. **Late joiners are allowed** (between plays). Positions are **first come**, the **computer fills every open spot**, and anyone can **switch to any open position** (lobby before kickoff, pause menu mid-game, applies next play). Team can only change before you're in the game.
+- **Network:** star topology. `hostRoom().onGuest(fn)` accepts any number of connections on one PeerJS peer; each guest gets an id (`p2`, `p3`…) in a `welcome` message and answers with `hello` {name, off, def} (the menu positions as a request). `send()` = guest→host or host→all; `sendTo(id)` for one guest.
+- **Roster** (`mp.roster`, host-authoritative, mirrored with `roster` messages): `{ id, name, team, off, def, ingame }`, host id `'h'`. New players go to the smaller team (max 10 a team, `full` if both are). `want` {name/team/off/def} is validated on the host (`wantChange`, `posFree`). `ingame` = in the current game; the host's KICK OFF sets everyone in; a late joiner sends `ready` and gets `start` (with a game snapshot) for themselves only.
+- **Per play:** `beginPresnap` freezes `mp.playKeys` {id: position} from the roster (sent to guests inside the presnap `setup` message), `sim.setHumans(Object.values(playKeys))`, and every guest's `in` messages drive `ctrl[playKeyOf(p)]` via `remoteCtrl(p)`. Host checks every guest action against that player's role: `pick`/`kick`/`snap`/`audible` only from the offense caller, `dpick` from the defense caller, `throw`/`pump` only from a human QB, `act` for anyone.
+- **Play-call routing:** `humanSides()` now returns `{ off: id, def: id }`; `requestCalls()` opens the local call screen or sends `pc` to the caller, and re-runs whenever the roster changes (a caller leaves, a QB/Mike joins or switches). If the call moves away from someone, they get `pcClose`. Teammates see "Waiting for <name> to call the play…" and "<name> snaps the ball".
+- **PAT:** the offense's caller chooses (`sendTo(caller, pat)`; others see a waiting modal). **Replays:** skip ends once every in-game player voted (`x/n ready`).
+- **Leaving:** a guest's link closing, a `bye` (page closed), or **20 s of silence** removes them (heartbeat `ping` every 2 s both ways; WebRTC often never reports a closed tab: in testing it didn't within 16 s). A guest whose host goes silent 20 s gets "Connection lost". Side effect: a phone that switches apps for 20+ s gets dropped (it can rejoin with the code).
+- **Lobby UI:** `#mpLobby` in the start menu (room code, two team lists, your name / team / offense / defense, KICK OFF for the host, JOIN THE GAME for late joiners, LEAVE). `body.inroom` hides the menu buttons, the friend panel, key guide and the menu's position/opponent-drive settings; guests also don't see the host's settings. Short screens hide the title so the lobby fits a sideways phone.
+- **Tested** with 3–4 browser tabs on one machine: joining/auto team balance, conflicting position requests, team switch, rename, play-call routing (QB/Mike/first player), only the caller can snap, a guest's movement driving their player, late join, a closed tab dropped by heartbeat (~21 s) with the defense call moving to the next player, mid-game position switch applying next play, possession change re-routing callers, single player unchanged. **Not yet tested:** real separate devices/networks with 4+ players (host upload grows with each guest; ~30 snapshots/s each), PAT and replay voting with several real players.
+
 ## Instant replays (2026-11-26)
 
 - **When:** automatically after TDs, interceptions, fumbles, safeties and 20+ yard plays (`out.replay` in `finishPlay`), after the result banner. Skip with Space/Enter/click. Toggle "Instant replays after big plays" in the pause menu (`settings.replays`).
@@ -107,6 +121,7 @@ Tokens live at the top of `css/style.css`. Rules:
 ## Not done yet / ideas
 
 - Phones: tune the touch controls after James's real-phone test (look speed, throw feel, button sizes, frame rate).
+- Room games: real test with several devices; maybe show the roster in the pause menu; a team-chat or ready check.
 - More celebration/tackle animations (stage 5 polish).
 - Screens, RPOs, QB rollouts; audibling individual routes.
 - Player-model art pass (currently clean but blocky).
@@ -136,3 +151,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-27: Tab reads just "Pocket Presence" during a game; the full SEO title returns on the menu.
 - 2026-11-27: Launch-checklist pass (from an Instagram checklist James shared): added a privacy page with links from the menu and How to Play, added it to the sitemap, and added `_redirects` so internal project files aren't served. Still open from it: phones get no touch controls or notice.
 - 2026-11-27: Phone and tablet play: on-screen touch controls (joystick, drag to look, hold-to-charge THROW with slide-to-aim, PUMP/SNAP/AUDIBLE/ROUTES/pause buttons, JUMP/SWIM/SWAT for other positions), compact landscape menu and HUD, rotate notice, lighter rendering on phones. How to Play updated.
+- 2026-11-27: Room games: any number of players per room, each picking a team plus offense and defense positions in a lobby (first come, computer fills the rest, switch to any open spot). QB calls offense, Mike calls defense. Late join between plays, heartbeat drops vanished players. How to Play updated.

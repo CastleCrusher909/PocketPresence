@@ -1,6 +1,6 @@
 // Peer-to-peer multiplayer over WebRTC, using PeerJS's free public broker to exchange the
-// initial handshake. The host's browser runs the real game; the guest sends inputs and
-// draws the host's snapshots. No game server needed (a dedicated server can come later).
+// initial handshake. The host's browser runs the real game; every guest connects to the host
+// (a star, not a mesh), sends inputs and draws the host's snapshots. No game server needed.
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 const PREFIX = 'pocket-presence-qb-';
@@ -30,16 +30,16 @@ class Link {
     const closed = () => { if (this.closed) return; this.closed = true; this.closeHandlers.forEach((h) => h()); };
     conn.on('close', closed);
     conn.on('error', closed);
-    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
   }
   send(msg) { if (!this.closed && this.conn.open) this.conn.send(msg); }
   onMessage(fn) { this.handlers.push(fn); }
   onClose(fn) { this.closeHandlers.push(fn); }
-  close() { this.closed = true; try { this.conn.close(); } catch (e) { /* ignore */ } try { this.peer.destroy(); } catch (e) { /* ignore */ } }
+  // the host shares one peer between all its guests, so only a guest's own link destroys its peer
+  close() { this.closed = true; try { this.conn.close(); } catch (e) { /* ignore */ } if (this.ownsPeer) { try { this.peer.destroy(); } catch (e) { /* ignore */ } } }
 }
 
-// Host: get a room code, then wait for one friend to join.
-// Returns { code, waitForGuest(): Promise<Link>, cancel() }.
+// Host: get a room code, then accept any number of friends.
+// Returns { code, onGuest(fn(link)), cancel() }.
 export async function hostRoom() {
   await loadPeerJS();
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -50,12 +50,16 @@ export async function hostRoom() {
       peer.on('error', (e) => { if (e.type === 'unavailable-id') resolve(false); else reject(new Error(friendly(e))); });
     });
     if (!ok) { peer.destroy(); continue; }
-    let accept;
-    const guest = new Promise((r) => { accept = r; });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
+    const fns = [], early = [];
     peer.on('connection', (conn) => {
-      conn.on('open', () => accept(new Link(peer, conn)));
+      conn.on('open', () => { const l = new Link(peer, conn); if (fns.length) fns.forEach((f) => f(l)); else early.push(l); });
     });
-    return { code, waitForGuest: () => guest, cancel: () => peer.destroy() };
+    return {
+      code,
+      onGuest: (fn) => { fns.push(fn); early.splice(0).forEach((l) => fn(l)); },
+      cancel: () => { try { peer.destroy(); } catch (e) { /* ignore */ } },
+    };
   }
   throw new Error('Could not get a room code. Try again.');
 }
@@ -73,7 +77,8 @@ export async function joinRoom(code) {
     const conn = peer.connect(PREFIX + code, { serialization: 'json' });
     const t = setTimeout(() => reject(new Error('No game found with that code.')), 12000);
     peer.on('error', (e) => { clearTimeout(t); reject(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : friendly(e))); });
-    conn.on('open', () => { clearTimeout(t); resolve(new Link(peer, conn)); });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
+    conn.on('open', () => { clearTimeout(t); const l = new Link(peer, conn); l.ownsPeer = true; resolve(l); });
   });
 }
 
