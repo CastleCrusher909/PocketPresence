@@ -91,7 +91,7 @@
     </div>
 
     <div id="playcall" class="hidden">
-      <div class="pcall-head"><span id="pcallTitle">CALL A PLAY</span><span class="pcall-hint">Q/E category · A/D type · number keys pick · Esc pause</span></div>
+      <div class="pcall-head"><span id="pcallTitle">CALL A PLAY</span><span class="pcall-hint">Q/E category · A/D type · number keys pick · Esc pause</span><button class="pcall-pause" type="button">PAUSE</button></div>
       <div id="pcallTabs"></div>
       <div id="pcallCards"></div>
     </div>
@@ -175,7 +175,17 @@
   <div id="help" class="hidden">
     <div class="help-card">
       <h2>CONTROLS</h2>
-      <table>
+      <table class="help-touch">
+        <tr><td>Left thumb</td><td>Joystick: put your thumb down anywhere on the left half and slide. Push it all the way to sprint</td></tr>
+        <tr><td>Right thumb</td><td>Drag anywhere on the right half to look around (your eyes are the aim)</td></tr>
+        <tr><td>THROW</td><td>Hold to build power, slide your thumb to fine-tune the aim, let go to throw. The ring on the field shows where it will come down</td></tr>
+        <tr><td>PUMP</td><td>Pump fake</td></tr>
+        <tr><td>SNAP / AUDIBLE</td><td>Snap the ball, or change the play before the snap</td></tr>
+        <tr><td>JUMP · SWIM · SWAT</td><td>Other positions: go up for the ball, swim past a blocker, knock the ball down</td></tr>
+        <tr><td>Play calling</td><td>Tap a category, then a play</td></tr>
+        <tr><td>Pause</td><td>The button in the top-left corner</td></tr>
+      </table>
+      <table class="help-keys">
         <tr><td>Mouse</td><td>Look around (your eyes are the aim)</td></tr>
         <tr><td>Hold Left Click</td><td>Build throw power. The ball leaves exactly along your crosshair; power sets how fast. The ring on the field shows where it will come down. Throwing deep means aiming above your target</td></tr>
         <tr><td>Release Left Click</td><td>Throw. Put the landing ring in front of a receiver to lead him</td></tr>
@@ -240,6 +250,12 @@
         <label class="switch-row"><span>Instant replays after big plays</span><input type="checkbox" class="switch" id="pReplays" checked></label>
       </div>
     </div>
+  </div>
+
+  <div id="rotate" aria-live="polite">
+    <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><rect x="12" y="22" width="40" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M20 12a18 18 0 0 1 22 0" fill="none" stroke="#f5c518" stroke-width="3" stroke-linecap="round"/><path d="M40 7l3 5-6 1" fill="none" stroke="#f5c518" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    TURN YOUR PHONE SIDEWAYS
+    <p>Pocket Presence plays in landscape.</p>
   </div>
 
   <div id="loading">Loading stadium…</div>

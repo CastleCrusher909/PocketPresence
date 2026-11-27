@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEAMS, FIELD } from '../config.js';
+import { IS_TOUCH } from '../input.js';
 
 const HW = FIELD.halfWidth;
 
@@ -463,7 +464,7 @@ export function buildStadium(scene) {
   const key = new THREE.DirectionalLight('#fff6e6', 2.6);
   key.position.set(-35, 80, 30);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);   // smaller on phones
   key.shadow.camera.left = -45; key.shadow.camera.right = 45;
   key.shadow.camera.top = 45; key.shadow.camera.bottom = -45;
   key.shadow.camera.near = 10; key.shadow.camera.far = 220;

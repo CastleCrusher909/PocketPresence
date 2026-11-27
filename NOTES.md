@@ -45,6 +45,16 @@ Running log of design decisions, gotchas and next steps. README.md covers how to
 - **Cameras:** high shot behind the offense, then a hard cut to a low sideline angle (from the middle of the field outward) 0.55 s before the key moment. Broadcast "REPLAY" tag top-left.
 - **Multiplayer:** the host plays back and its snapshots carry the replay (`cam` = camera position/target), so the guest sees the same replay. Skipping needs **both** players to press Space (James's call): each press is a vote (`voteSkip`, votes sent in snapshots as `rv`), and the tag shows "Waiting for your friend…" / "Friend is ready".
 
+## Phone / touch controls (2026-11-27)
+
+- `js/touch.js` (`TouchControls`) is created only when `IS_TOUCH` (from `js/input.js`: coarse pointer and no fine pointer, or `?touch=1` to force it on a desktop for testing, `?touch=0` to force it off). It feeds the existing `Input` object, so gameplay code is unchanged: `input.stick` (analog joystick, read in `qbControl` with a 0.35 deadzone so OL drive/let-go still work), `virtualKey`/`tapKey` (Shift for sprint at a full push, Space/Tab/R/Escape), `virtualButton` (0 = throw/act, 2 = pump), `addLook` (drag deltas ×1.8; ×0.55 while holding THROW for fine aim).
+- On touch, `Input` has no pointer lock and always counts as `locked`.
+- Layout (landscape): floating joystick on the left 45% (appears under your thumb), drag-to-look on the right 55%, big gold action button bottom-right (THROW for QB; JUMP for RB/WR; SWIM for D-line; SWAT for LB/DB; none for OL), PUMP beside it, SNAP (READY on defense vs the CPU) + AUDIBLE + ROUTES before the snap, pause button top-left, PAUSE button in the play-call header. Tapping the right half skips a replay. `main.js` drives what shows via `touch.update(ctx)` at the end of `renderFrame`.
+- Phone-only: `body.touch` hides every `<kbd>`, the menu keycap guide, the play-call key letters; help shows a touch controls table; sensitivity reads "Look sensitivity"; prompts use touch wording (`TK(keys, tap)` helper). Short screens (`max-height: 500px`) get a compact menu and move the scorebug/playercard/prompt to the top.
+- Holding the phone upright in a game shows a "turn your phone sideways" cover (`#rotate`, CSS only) and pauses the play. KICK OFF asks for fullscreen + landscape lock (works on Android Chrome; iPhone Safari supports neither, so it just plays in the page).
+- Performance on touch: no MSAA, pixel ratio capped at 1.25, 1024 shadow map (`stadium.js`).
+- Tested with synthetic TouchEvents in an 844×390 emulated viewport (snap, drop back, look, hold-and-release throw, receiver JUMP, pause/help, rotate notice). **Not yet tested on a real phone**: James is testing on his. Things to tune from that: look gain, aim gain, button sizes, frame rate.
+
 ## UI design system (merged to main 2026-11-26)
 
 Tokens live at the top of `css/style.css`. Rules:
@@ -96,7 +106,7 @@ Tokens live at the top of `css/style.css`. Rules:
 
 ## Not done yet / ideas
 
-- Phones: no touch controls and no notice that a keyboard + mouse is needed (next up, James 2026-11-27).
+- Phones: tune the touch controls after James's real-phone test (look speed, throw feel, button sizes, frame rate).
 - More celebration/tackle animations (stage 5 polish).
 - Screens, RPOs, QB rollouts; audibling individual routes.
 - Player-model art pass (currently clean but blocky).
@@ -125,3 +135,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-26: SEO pass against Google's Starter Guide: How to Play page (content, gameplay image, breadcrumbs), menu link to it, a real 404 page, sitemap now lists both pages, robots hides README and drafts, meta descriptions trimmed. Dev server serves extensionless .html like Pages.
 - 2026-11-27: Tab reads just "Pocket Presence" during a game; the full SEO title returns on the menu.
 - 2026-11-27: Launch-checklist pass (from an Instagram checklist James shared): added a privacy page with links from the menu and How to Play, added it to the sitemap, and added `_redirects` so internal project files aren't served. Still open from it: phones get no touch controls or notice.
+- 2026-11-27: Phone and tablet play: on-screen touch controls (joystick, drag to look, hold-to-charge THROW with slide-to-aim, PUMP/SNAP/AUDIBLE/ROUTES/pause buttons, JUMP/SWIM/SWAT for other positions), compact landscape menu and HUD, rotate notice, lighter rendering on phones. How to Play updated.

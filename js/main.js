@@ -9,14 +9,16 @@ import { PlaySim, predictLanding, throwSpeed } from './sim/play.js';
 import { PLAYS, PLAY_CATEGORIES } from './sim/playbook.js';
 import { Game } from './game/rules.js';
 import { HUD } from './ui/hud.js';
-import { Input } from './input.js';
+import { Input, IS_TOUCH } from './input.js';
+import { TouchControls } from './touch.js';
 import { GameAudio } from './audio.js';
 import { hostRoom, joinRoom } from './net.js';
 
 // ------------------------------------------------------------------ renderer / scene
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+// phones: no MSAA and a lower pixel ratio keep the frame rate up (shadows are trimmed in stadium.js)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_TOUCH, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.25 : 1.6));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -54,6 +56,14 @@ const settings = { ...DEFAULT_SETTINGS };
 const hud = new HUD();
 const audio = new GameAudio();
 const input = new Input(canvas);
+const touch = input.touch ? new TouchControls(input) : null;
+const TK = (keys, tap) => (touch ? tap : keys);     // prompt text: keyboard version or touch version
+// phone turned upright mid-play: the rotate notice covers the field, so pause underneath it
+if (touch) window.addEventListener('resize', () => { if (window.innerHeight > window.innerWidth && (state === 'live' || state === 'presnap')) pause(); });
+document.querySelector('.pcall-pause').addEventListener('click', (e) => { e.stopPropagation(); input.tapKey('Escape'); });
+if (touch) {   // "mouse" sensitivity is look sensitivity on a touch screen
+  for (const n of [document.querySelector('label:has(#optSens)')?.firstChild, document.getElementById('pSensVal')?.previousSibling]) if (n && n.nodeType === 3) n.textContent = n.textContent.replace('Mouse', 'Look');
+}
 const sim = new PlaySim(scene, DIFFICULTY[settings.difficulty], onSimEvent);
 
 // ------------------------------------------------------------------ state
@@ -195,6 +205,8 @@ const GAME_TITLE = 'Pocket Presence';
 function startGame() {
   audio.init();
   document.title = GAME_TITLE;
+  document.body.classList.add('ingame');
+  if (touch) goFullscreen();
   track(mp.role === 'host' ? 'kickoff-online' : 'kickoff-solo');
   settings.quarterMinutes = +document.getElementById('optQuarter').value;
   settings.difficulty = document.getElementById('optDiff').value;
@@ -219,6 +231,17 @@ function startGame() {
   state = 'modal';
 }
 
+// Phones: full screen (hides the browser bars) and landscape where the browser allows it.
+// iPhone Safari doesn't support either, so there the rotate notice and the page layout do the work.
+function goFullscreen() {
+  try {
+    const el = document.documentElement;
+    if (document.fullscreenElement || !el.requestFullscreen) return;
+    const p = el.requestFullscreen({ navigationUI: 'hide' });
+    if (p && p.then) p.then(() => { try { const q = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (q && q.catch) q.catch(() => {}); } catch (e) { /* ignore */ } }).catch(() => {});
+  } catch (e) { /* ignore */ }
+}
+
 function quitToMenu() {
   closePauseUI();
   mpLeave();
@@ -226,6 +249,7 @@ function quitToMenu() {
   hud.show(false);
   menu.classList.remove('hidden');
   document.title = MENU_TITLE;
+  document.body.classList.remove('ingame');
   state = 'menu';
   game = null;
   setupDisplayFormation();
@@ -795,6 +819,11 @@ function qbControl(dt) {
   const me = sim.by[localKey()] || sim.qb;
   if (mp.menuOpen) return { mx: 0, mz: 0, f: 0, sprint: false, lookYaw: yaw, look: { x: me.x - Math.sin(yaw) * 16, z: me.z - Math.cos(yaw) * 16 } };
   let f = 0, r = 0;
+  if (input.stick) {                       // touch joystick (analog; small pushes count as nothing)
+    const sx = input.stick.x, sy = input.stick.y;
+    f = Math.abs(sy) > 0.35 ? -sy : 0;
+    r = Math.abs(sx) > 0.35 ? sx : 0;
+  }
   if (input.down('KeyW')) f += 1;
   if (input.down('KeyS')) f -= 1;
   if (input.down('KeyD')) r += 1;
@@ -882,11 +911,11 @@ function update(dt) {
 // one-line control hint for the position you're playing
 function roleHint(key) {
   if (key === 'QB') return '';
-  if (key === 'RB') return 'Runs: get to the QB for the handoff · Passes: click to go up for the ball';
-  if (['X', 'Z', 'H'].includes(key)) return 'Run your route · click to go up for the ball';
-  if (['LT', 'LG', 'C', 'RG', 'RT'].includes(key)) return 'Run into a rusher to block · hold <kbd>W</kbd> to drive · <kbd>S</kbd> to let go';
-  if (['DE_L', 'DT_L', 'DT_R', 'DE_R'].includes(key)) return '<kbd>CLICK</kbd> swim past your blocker · hold <kbd>W</kbd> to bull rush';
-  return 'Tackle on contact · <kbd>CLICK</kbd> near the ball to swat or pick it';
+  if (key === 'RB') return TK('Runs: get to the QB for the handoff · Passes: click to go up for the ball', 'Runs: get to the QB for the handoff · Passes: tap JUMP to go up for the ball');
+  if (['X', 'Z', 'H'].includes(key)) return TK('Run your route · click to go up for the ball', 'Run your route · tap JUMP to go up for the ball');
+  if (['LT', 'LG', 'C', 'RG', 'RT'].includes(key)) return TK('Run into a rusher to block · hold <kbd>W</kbd> to drive · <kbd>S</kbd> to let go', 'Run into a rusher to block · push forward to drive · pull back to let go');
+  if (['DE_L', 'DT_L', 'DT_R', 'DE_R'].includes(key)) return TK('<kbd>CLICK</kbd> swim past your blocker · hold <kbd>W</kbd> to bull rush', 'Tap SWIM to get past your blocker · push forward to bull rush');
+  return TK('Tackle on contact · <kbd>CLICK</kbd> near the ball to swat or pick it', 'Tackle on contact · tap SWAT near the ball to knock it down or pick it');
 }
 
 // Camera, markers, crowd and HUD: shared by single player, host and guest.
@@ -985,13 +1014,36 @@ function renderFrame(dt) {
       hud.prompt(null);
     } else if (state === 'presnap') {
       const def = localSide() === 'def';
-      const lead = def
+      const lead = touch ? '' : def
         ? (isMP() ? '' : '<kbd>SPACE</kbd> ready')
         : (input.locked ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible${isQB ? ' · <kbd>R</kbd> routes' : ''}` : '<kbd>SPACE</kbd> to snap and take control of your eyes');
       hud.prompt([lead, hint].filter(Boolean).join(' · ') || null);
     } else if (state === 'live' && !input.locked) {
       hud.prompt('<kbd>CLICK</kbd> to grab the mouse');
     } else if (state !== 'playcall') hud.prompt(null);
+  }
+  if (touch) {
+    const paused = state === 'paused' || mp.menuOpen || !document.getElementById('help').classList.contains('hidden');
+    const k = localKey();
+    const live = state === 'live' && !spectating, presnap = state === 'presnap';
+    const def = game && localSide() === 'def';
+    const mainLabel = !game || !live ? null
+      : isQB ? 'THROW'
+      : ['RB', 'X', 'Z', 'H'].includes(k) ? 'JUMP'
+      : ['DE_L', 'DT_L', 'DT_R', 'DE_R'].includes(k) ? 'SWIM'
+      : ['LT', 'LG', 'C', 'RG', 'RT'].includes(k) ? null : 'SWAT';
+    touch.update({
+      state,
+      show: !!game && !paused && (live || presnap || replaying),
+      mainLabel,
+      canAct: !isQB || canThrowLocal(),
+      canPump: live && isQB && canThrowLocal(),
+      snapLabel: presnap ? (def ? (isMP() ? null : 'READY') : 'SNAP') : null,
+      canAudible: presnap && !def,
+      canRoutes: presnap && isQB,
+      routesOn: showRoutes,
+      pausable: live || presnap,
+    });
   }
 }
 
@@ -1040,12 +1092,12 @@ function voteSkip(team) {
   if (rp.votes.size >= 2) endReplay();
 }
 function replaySkipText() {
-  if (!isMP()) return '<kbd>SPACE</kbd> skip';
+  if (!isMP()) return TK('<kbd>SPACE</kbd> skip', 'Tap to skip');
   const votes = mp.role === 'host' ? (rp ? [...rp.votes] : []) : (mp.replayVotes || []);
   const mine = votes.includes(mp.myTeam) || (mp.role === 'guest' && mp.mySkip);
   const theirs = votes.some((v) => v !== mp.myTeam);
   if (mine) return 'Waiting for your friend…';
-  return theirs ? 'Friend is ready · <kbd>SPACE</kbd> skip' : '<kbd>SPACE</kbd> skip (both players)';
+  return theirs ? TK('Friend is ready · <kbd>SPACE</kbd> skip', 'Friend is ready · tap to skip') : TK('<kbd>SPACE</kbd> skip (both players)', 'Tap to skip (both players)');
 }
 function endReplay() {
   if (state !== 'replay') return;
