@@ -94,7 +94,7 @@ let rp = null;
 // roster: [{ id, name, team, off, def, ingame }], kept by the host and mirrored to every guest.
 // playKeys: { id: position key } frozen for the current play (changes apply from the next play).
 const mp = {
-  role: 'solo', link: null, links: new Map(), myId: 'h', nextId: 2, roster: [], playKeys: {}, callers: {}, lastSeen: {}, away: {},
+  role: 'solo', link: null, links: new Map(), myId: 'h', nextId: 2, roster: [], playKeys: {}, callers: {}, lastSeen: {}, away: {}, rate: {},
   myTeam: 'home', remoteIn: {}, sendT: 0, menuOpen: false, awaitingPAT: null, offSeen: 'home', specInit: false,
 };
 const isMP = () => mp.role !== 'solo';
@@ -478,6 +478,17 @@ function waitingText() {
   const c = humanSides()[localSide()];
   return c ? `Waiting for ${escapeHTML(nameOf(c))} to call the play…` : 'Waiting for the play call…';
 }
+// Host-sent text shown on a guest's page: keep simple formatting, drop everything else
+// (no scripts, links, images or event handlers).
+function safeHTML(html) {
+  const t = document.createElement('template');
+  t.innerHTML = String(html || '');
+  for (const el of [...t.content.querySelectorAll('*')]) {
+    if (!['B', 'STRONG', 'EM', 'I', 'BR', 'SPAN', 'DIV', 'KBD'].includes(el.tagName)) { el.replaceWith(document.createTextNode(el.textContent)); continue; }
+    for (const a of [...el.attributes]) if (a.name !== 'class') el.removeAttribute(a.name);
+  }
+  return t.innerHTML;
+}
 const escapeHTML = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function beginPresnap() {
   hud.hidePlaycall();
@@ -497,7 +508,7 @@ function beginPresnap() {
   sim.fpKey = localKey();
   markers.setLOS(game.losZ);
   markers.setFirstDown(game.fdZ);
-  if (localSide() === 'off') markers.showRoutes(sim.routeOverlay()); else markers.clearRoutes();
+  if (localSide() === 'off') markers.showRoutes(sim.routeOverlay(), localKey()); else markers.clearRoutes();
   routeFade = 1;
   setupLocalView();
   state = 'presnap';
@@ -779,6 +790,7 @@ input.on('key', (code, e) => {
     return;
   }
   if (state === 'paused' || mp.menuOpen) return;
+  if (code === 'Enter' && isMP() && game && state !== 'modal') { openChat(); return; }
   if (state === 'replay') {
     if (code === 'Space' || code === 'Enter') skipReplay();
     return;
@@ -1067,6 +1079,58 @@ function roleHint(key) {
   return TK('Run into the runner to tackle · <kbd>CLICK</kbd> to dive at him, shed a blocker or swat a pass', 'Run into the runner to tackle · tap SWAT to dive at him, shed a blocker or knock a pass down');
 }
 
+// ---- online chat (rooms only). The host checks and relays every line, and the name and team on
+// a line come from the host's roster, never from the sender, so nobody can post as someone else.
+const chat = {
+  el: document.getElementById('chat'), log: document.getElementById('chatLog'), form: document.getElementById('chatForm'),
+  inp: document.getElementById('chatIn'), btn: document.getElementById('chatBtn'), open: false, lastAt: {},
+};
+function addChatLine(m) {
+  const line = document.createElement('div');
+  line.className = 'chat-line ' + (m.sys ? 'sys' : m.team === 'away' ? 'away' : 'home');
+  if (!m.sys) { const b = document.createElement('b'); b.textContent = m.name; line.appendChild(b); }
+  line.appendChild(document.createTextNode(m.text));
+  chat.log.appendChild(line);
+  while (chat.log.children.length > 8) chat.log.firstChild.remove();
+  setTimeout(() => line.classList.add('old'), 9000);
+}
+function openChat() {
+  if (!isMP()) return;
+  chat.open = true;
+  chat.el.classList.add('open');
+  if (game && !IS_TOUCH) input.unlock();
+  chat.inp.focus();
+}
+function closeChat() {
+  chat.open = false;
+  chat.inp.blur();
+  if (game && !IS_TOUCH && (state === 'presnap' || state === 'live' || state === 'result')) input.lock();
+}
+const cleanChat = (t) => String(t || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+function hostChat(id, text) {
+  const p = mp.roster.find((x) => x.id === id), clean = cleanChat(text), now = performance.now();
+  if (!p || !clean || now - (chat.lastAt[id] || 0) < 600) return;      // one line every 0.6 s at most
+  chat.lastAt[id] = now;
+  const msg = { t: 'chat', id, name: p.name, team: p.team, text: clean };
+  send(msg);
+  addChatLine(msg);
+}
+chat.form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = cleanChat(chat.inp.value);
+  chat.inp.value = '';
+  if (text) { if (mp.role === 'guest') send({ t: 'chat', text }); else hostChat(mp.myId, text); }
+  if (game) closeChat();
+});
+chat.inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); chat.inp.value = ''; closeChat(); } });
+chat.inp.addEventListener('blur', () => { if (game && chat.open && !chat.inp.value) chat.open = false; });
+chat.btn.addEventListener('click', () => (chat.open ? closeChat() : openChat()));
+function syncChat() {
+  const on = isMP();
+  chat.el.classList.toggle('hidden', !on);
+  chat.el.classList.toggle('open', on && (chat.open || !game));
+}
+
 // ---- online name tags: every other human's name floats over their player, so you can tell
 // friends from the computer. Your own player has none (you're looking out of his eyes).
 const nameTags = new Map();      // player key -> { sprite, label }
@@ -1102,10 +1166,10 @@ function clearNameTag(key) {
 function updateNameTags() {
   const want = new Map();
   if (isMP() && game && state !== 'menu') {
-    for (const [id, key] of Object.entries(mp.playKeys)) {
-      if (id === mp.myId && state !== 'replay') continue;
-      const who = mp.roster.find((r) => r.id === id);
-      if (!who || !sim.by[key]) continue;
+    for (const who of mp.roster) {             // everyone in the game, both teams
+      if (!who.ingame || (who.id === mp.myId && state !== 'replay')) continue;
+      const key = playKeyOf(who);
+      if (!key || !sim.by[key]) continue;
       want.set(key, { label: (who.name || 'Player').slice(0, 16).toUpperCase(), team: who.team });
     }
   }
@@ -1123,6 +1187,7 @@ function updateNameTags() {
 // Camera, markers, crowd and HUD: shared by single player, host and guest.
 function renderFrame(dt) {
   updateNameTags();
+  syncChat();
   const replaying = state === 'replay';
   const spectating = replaying;
   document.getElementById('replayTag').classList.toggle('hidden', !replaying);
@@ -1222,7 +1287,7 @@ function renderFrame(dt) {
       const snapper = !isMP() || amCaller('off');      // online, the offense's play caller snaps
       const lead = !def && !snapper ? `${escapeHTML(nameOf(humanSides().off))} snaps the ball`
         : touch ? '' : def
-        ? (isMP() ? '' : '<kbd>SPACE</kbd> ready')
+        ? (isMP() ? TK('<kbd>W A S D</kbd> move before the snap', 'Move before the snap') : TK('<kbd>W A S D</kbd> move before the snap · <kbd>SPACE</kbd> ready', 'Move before the snap · tap READY'))
         : (input.locked ? `<kbd>SPACE</kbd> snap · <kbd>TAB</kbd> audible${isQB ? ' · <kbd>R</kbd> routes' : ''}` : '<kbd>SPACE</kbd> to snap and take control of your eyes');
       hud.prompt([lead, hint].filter(Boolean).join(' · ') || null);
     } else if (state === 'live' && !input.locked) {
@@ -1247,7 +1312,7 @@ function renderFrame(dt) {
       mainLabel,
       canAct: !isQB || canThrowLocal(),
       canPump: live && isQB && canThrowLocal(),
-      canDive: live && (!isQB || !!sim.qbRunner) && !(['LT', 'LG', 'C', 'RG', 'RT'].includes(k)),
+      canDive: live && !(['LT', 'LG', 'C', 'RG', 'RT'].includes(k)),
       snapLabel: presnap ? (def ? (isMP() ? null : 'READY') : (!isMP() || amCaller('off') ? 'SNAP' : null)) : null,
       canAudible: presnap && !def && (!isMP() || amCaller('off')),
       canRoutes: presnap && isQB,
@@ -1387,7 +1452,25 @@ function hostSend(dt) {
   mp.sendT = 0;
   send({ t: 's', st: state, n: sim.netState(), g: gameSnap(), cam: state === 'replay' && rp ? rp.cam : undefined, rv: state === 'replay' && rp ? [...rp.votes] : undefined });
 }
+// ---- host-side checks: the host's browser runs the game, so it never trusts what a guest sends.
+// Every number is checked and clamped, every choice must be one the game offers, and each guest
+// gets a message budget (inputs arrive ~30/s; anything far past that is dropped).
+const finite = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
+const ALL_COVS = Object.values(DEF_CALLS).flat().map((c) => c[0]);
+function rateOK(id) {
+  const now = performance.now(), r = mp.rate[id] || (mp.rate[id] = { t: now, n: 0 });
+  if (now - r.t > 1000) { r.t = now; r.n = 0; }
+  return ++r.n <= 80;
+}
+function cleanInput(m) {
+  let mx = clamp(finite(m.mx), -1, 1), mz = clamp(finite(m.mz), -1, 1);
+  const l = Math.hypot(mx, mz);
+  if (l > 1) { mx /= l; mz /= l; }                      // never faster than full stick
+  return { mx, mz, f: clamp(Math.round(finite(m.f)), -1, 1), sprint: m.sprint === true, yaw: finite(m.yaw) % (Math.PI * 2) };
+}
 function hostMsg(m, id) {
+  if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+  if (!rateOK(id)) return;
   mp.lastSeen[id] = performance.now();
   if (m.t === 'ping') return;
   if (m.t === 'bye') { const l = mp.links.get(id); if (l) l.close(); removePlayer(id); return; }
@@ -1395,6 +1478,7 @@ function hostMsg(m, id) {
   // room messages (work in the lobby and mid-game)
   switch (m.t) {
     case 'hello': return addPlayer(id, m);
+    case 'chat': return hostChat(id, m.text);
     case 'want': if (p) wantChange(p, m); return;
     case 'ready':                              // a late joiner jumps into the game in progress
       if (p && game && !p.ingame) { p.ingame = true; sendTo(id, startMsg()); broadcastRoster(); hud.toast(`${p.name} joined the ${TEAMS[p.team].name}`, 1800); requestCalls(); }
@@ -1407,7 +1491,7 @@ function hostMsg(m, id) {
   const offCaller = callers.off === id, defCaller = callers.def === id;
   const isQB = side === 'off' && key === 'QB';
   switch (m.t) {
-    case 'in': mp.remoteIn[id] = m; break;
+    case 'in': mp.remoteIn[id] = cleanInput(m); break;
     case 'pick':                               // offensive call (from the offense's play caller)
       if (state === 'playcall' && offCaller && !call.off) {
         const pl = PLAYS.find((x) => x.id === m.id);
@@ -1415,23 +1499,23 @@ function hostMsg(m, id) {
       }
       break;
     case 'dpick':                              // defensive call
-      if (state === 'playcall' && defCaller && !call.def) { call.def = { cov: m.cov, pos: p.def }; checkCalls(); }
+      if (state === 'playcall' && defCaller && !call.def && ALL_COVS.includes(m.cov)) { call.def = { cov: m.cov, pos: p.def }; checkCalls(); }
       break;
-    case 'kick': if (offCaller && state === 'playcall') (m.what === 'punt' ? doPunt : doFG)(); break;
-    case 'snap': if (offCaller) doSnapNow(); break;
+    case 'kick': if (offCaller && state === 'playcall' && !call.off && (m.what === 'punt' || m.what === 'fg')) (m.what === 'punt' ? doPunt : doFG)(); break;
+    case 'snap': if (offCaller && state === 'presnap') doSnapNow(); break;
     case 'audible': if (offCaller && state === 'presnap') toPlaycall(true); break;
     case 'throw':
-      if (isQB && sim.canThrow()) {
+      if (isQB && sim.canThrow() && Array.isArray(m.dir) && m.dir.length === 3 && m.dir.every((v) => typeof v === 'number' && isFinite(v)) && Math.hypot(...m.dir) > 0.1) {
         const d = new THREE.Vector3(m.dir[0], m.dir[1], m.dir[2]).normalize();
         const from = new THREE.Vector3(sim.qb.x, 1.93, sim.qb.z).addScaledVector(d, 0.5);
-        sim.throwBall(from, d, clamp(m.power, 0, 1));
+        sim.throwBall(from, d, clamp(finite(m.power, 0.5), 0, 1));
       }
       break;
-    case 'pump': if (isQB) sim.pumpFake(); break;
+    case 'pump': if (isQB && state === 'live') sim.pumpFake(); break;
     case 'act': if (state === 'live') sim.humanAct(key); break;
     case 'vis': mp.away[id] = !!m.h; if (state === 'replay') voteSkip(null); break;
     case 'move': if (state === 'live' && (m.kind === 'jump' || m.kind === 'dive')) sim.humanMove(key, m.kind); break;
-    case 'patChoice': if (mp.awaitingPAT === id) (m.v === 'two' ? goForTwo : kickXP)(); break;
+    case 'patChoice': if (mp.awaitingPAT === id) { mp.awaitingPAT = null; (m.v === 'two' ? goForTwo : kickXP)(); } break;
     case 'skipReplay': if (state === 'replay') voteSkip(id); break;
   }
 }
@@ -1507,7 +1591,7 @@ function guestMsg(m) {
   if (m.t === 'ping') return;
   if (m.t === 'bye') { mpLost(); return; }
   // until we're in the game, only room messages matter (not the plays of a game under way)
-  if (!game && !['welcome', 'full', 'roster', 'start'].includes(m.t)) return;
+  if (!game && !['welcome', 'full', 'roster', 'start', 'chat'].includes(m.t)) return;
   // messages that change possession carry the game state, so act on it before the next snapshot
   if (m.g && game) { Object.assign(game, m.g); if (game.off !== mp.offSeen) applyPossession(); }
   switch (m.t) {
@@ -1520,7 +1604,11 @@ function guestMsg(m) {
       mpLeave(); renderLobby();
       break;
     case 'roster':
-      mp.roster = m.roster;
+      if (!Array.isArray(m.roster)) return;
+      mp.roster = m.roster.slice(0, MAX_PER_TEAM * 2).map((p) => ({
+        id: String(p.id).slice(0, 8), name: cleanName(p.name, 'Player'), team: p.team === 'away' ? 'away' : 'home',
+        off: OFF_POSITIONS.some((x) => x[0] === p.off) ? p.off : null, def: DEF_POSITIONS.some((x) => x[0] === p.def) ? p.def : null, ingame: !!p.ingame,
+      }));
       mp.started = m.started;
       onRosterChange();
       break;
@@ -1567,7 +1655,7 @@ function guestMsg(m) {
       markers.setLOS(m.losZ);
       markers.setFirstDown(game.fdZ);
       sim.fpKey = localKey();
-      if (localSide() === 'off') { markers.showRoutes(sim.routeOverlay()); routeFade = 1; } else markers.clearRoutes();
+      if (localSide() === 'off') { markers.showRoutes(sim.routeOverlay(), localKey()); routeFade = 1; } else markers.clearRoutes();
       if (m.presnap) setupLocalView();
       break;
     }
@@ -1581,13 +1669,13 @@ function guestMsg(m) {
     case 'out': outcomeVisuals(m.out, m.delay); break;
     case 'ev': onSimEvent(m.e); break;
     case 'modal':
-      hud.modal({ kicker: m.kicker, title: m.title, body: (m.body || '') + '<div style="margin-top:10px;color:var(--text-3)">The host continues.</div>', actions: [] });
+      hud.modal({ kicker: String(m.kicker || ''), title: String(m.title || ''), body: safeHTML(m.body) + '<div style="margin-top:10px;color:var(--text-3)">The host continues.</div>', actions: [] });
       break;
     case 'modalClose': hud.hideModal(); break;
     case 'pat':
       input.unlock();
       hud.modal({
-        kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: (m.body || '') + 'Kick the extra point (94%) or go for two from the 2-yard line?',
+        kicker: 'TOUCHDOWN', title: 'POINT AFTER', body: safeHTML(m.body) + 'Kick the extra point (94%) or go for two from the 2-yard line?',
         actions: [
           { label: 'KICK EXTRA POINT', key: '1', run: () => { hud.hideModal(); send({ t: 'patChoice', v: 'kick' }); } },
           { label: 'GO FOR TWO', key: '2', run: () => { hud.hideModal(); send({ t: 'patChoice', v: 'two' }); } },
@@ -1595,6 +1683,7 @@ function guestMsg(m) {
       });
       break;
     case 'final': showFinal(); break;
+    case 'chat': addChatLine({ name: cleanName(m.name, 'Player'), team: m.team, text: cleanChat(m.text) }); break;
   }
 }
 function guestUpdate(dt) {
@@ -1623,7 +1712,7 @@ function mpLeave() {
   if (mpRoom) mpRoom.cancel();
   mp.link = null; mpRoom = null; mp.links = new Map();
   const was = mp.role;
-  mp.role = 'solo'; mp.myId = 'h'; mp.away = {}; mp.roster = []; mp.playKeys = {}; mp.callers = {}; mp.remoteIn = {}; mp.started = false;
+  chat.log.textContent = ''; chat.open = false; mp.role = 'solo'; mp.myId = 'h'; mp.away = {}; mp.roster = []; mp.playKeys = {}; mp.callers = {}; mp.remoteIn = {}; mp.started = false;
   mp.myTeam = 'home'; mp.menuOpen = false; mp.awaitingPAT = null;
   document.body.classList.remove('inroom', 'inroom-guest');
   for (const sel of document.querySelectorAll('#pause select.pos-select')) fillPosSelect(sel, sel.dataset.side, null);
@@ -1834,7 +1923,8 @@ document.getElementById('loading').classList.add('hidden');
 requestAnimationFrame(frame);
 
 // Debug / test hooks
-window.__qb = {
+const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+if (DEV) window.__qb = {
   get state() { return state; }, sim, get game() { return game; }, camera,
   start: startGame,
   pick: (i) => { const m = currentMenu(); pickPlay(m.plays[i] || m.plays[0]); },

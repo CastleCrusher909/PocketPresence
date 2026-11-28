@@ -160,6 +160,7 @@ export class Markers {
     this.routes = new THREE.Group();
     this.routes.renderOrder = 3;           // drawn over the players so linemen don't hide them
     scene.add(this.routes);
+    this.youMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 1, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     this.routeHalo = new THREE.MeshBasicMaterial({ color: '#05080f', transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     this.routeMat = new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.92, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     this.blockMat = new THREE.MeshBasicMaterial({ color: '#4aa3ff', transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
@@ -254,11 +255,11 @@ export class Markers {
     for (const c of [...this.routes.children]) { c.geometry.dispose(); this.routes.remove(c); }
   }
   // routes: [{points:[[x,z],...], kind:'route'|'block'|'hot'}]
-  showRoutes(routes) {
+  showRoutes(routes, you = null) {
     this.clearRoutes();
     for (const r of routes) {
       const pos = [], halo = [];
-      const y = 0.03, W = 0.5;
+      const y = 0.03, mine = r.key === you, W = mine ? 0.95 : 0.72;
       if (r.kind === 'block') {
         const [x0, z0] = r.points[0], [x1, z1] = r.points[1];
         pos.push(...ribbon([[x0, z0], [x1, z1]], W * 0.8, y));
@@ -278,7 +279,7 @@ export class Markers {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      const m = new THREE.Mesh(geo, r.kind === 'block' ? this.blockMat : r.kind === 'hot' ? this.hotMat : this.routeMat);
+      const m = new THREE.Mesh(geo, mine ? this.youMat : r.kind === 'block' ? this.blockMat : r.kind === 'hot' ? this.hotMat : this.routeMat);
       m.renderOrder = 4;
       // dark halo underneath so the line reads on bright turf and paint
       const hg = new THREE.BufferGeometry();
@@ -289,7 +290,8 @@ export class Markers {
     }
   }
   setRoutesOpacity(o) {
-    this.routeMat.opacity = 0.95 * o; this.blockMat.opacity = 0.9 * o; this.hotMat.opacity = 0.95 * o; this.routeHalo.opacity = 0.55 * o;
+    const pulse = 0.82 + 0.18 * Math.sin(performance.now() / 260);   // a slow throb so the lines catch your eye
+    this.routeMat.opacity = pulse * o; this.blockMat.opacity = 0.9 * pulse * o; this.hotMat.opacity = pulse * o; this.youMat.opacity = o; this.routeHalo.opacity = 0.6 * o;
     this.routes.visible = o > 0.01;
   }
   // Fade the chevron out when it sits near the crosshair (screen center) so it never covers your aim.

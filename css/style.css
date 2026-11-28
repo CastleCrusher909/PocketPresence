@@ -160,11 +160,31 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .pc-name { font: 800 16px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .pc-name span { color: var(--text-3); font-weight: 700; margin-left: 4px; }
 .pc-line { font: 600 13px/1 var(--body); color: var(--text-2); font-variant-numeric: tabular-nums; }
-#playmap { position: fixed; right: 20px; bottom: 60px; width: 240px; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; pointer-events: none; animation: cardIn 200ms var(--ease) both; }
+#playmap { position: fixed; right: 20px; bottom: 60px; width: 290px; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; pointer-events: none; animation: cardIn 200ms var(--ease) both; }
 #playmap .pm-head { display: flex; justify-content: space-between; padding: 7px 10px; font: 800 15px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
 #playmap .pm-you { color: var(--gold); font-size: 13px; }
 #playmap svg { display: block; width: 100%; height: auto; background: #1d4a2a; }
 body.touch #playmap { width: 170px; bottom: auto; top: 60px; right: calc(env(safe-area-inset-right, 0px) + 14px); }
+/* online chat: bottom left, above your player card; open with Enter */
+#chat { position: fixed; left: 20px; bottom: 80px; width: min(360px, calc(100vw - 40px)); z-index: 6; pointer-events: none; }
+#chat.hidden { display: none; }
+#chatLog { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.chat-line { align-self: flex-start; max-width: 100%; padding: 6px 10px; background: rgba(8,13,24,.78); border-left: 3px solid var(--line-2); border-radius: var(--r); font: 500 14px/1.3 var(--body); color: var(--text); overflow-wrap: anywhere; transition: opacity 600ms; }
+.chat-line b { font: 800 14px/1 var(--display); letter-spacing: .06em; margin-right: 6px; text-transform: uppercase; }
+.chat-line.home { border-left-color: #4f9dff; } .chat-line.home b { color: #8fc0ff; }
+.chat-line.away { border-left-color: #ff4d3d; } .chat-line.away b { color: #ff8a7d; }
+.chat-line.sys { color: var(--text-2); font-style: italic; }
+.chat-line.old { opacity: 0; }
+#chat.open .chat-line.old { opacity: 1; }
+#chatForm { display: none; pointer-events: auto; }
+#chat.open #chatForm { display: block; }
+#chatIn { width: 100%; height: 38px; padding: 0 12px; background: rgba(8,13,24,.92); border: 1px solid var(--gold); border-radius: var(--r); color: var(--text); font: 500 15px/1 var(--body); outline: none; }
+#chatBtn { display: none; }
+body.touch #chatBtn { display: block; position: static; pointer-events: auto; height: 32px; padding: 0 12px; border-radius: var(--r); background: rgba(10,17,30,.62); border: 2px solid rgba(255,255,255,.28); color: var(--text); font: 800 13px/1 var(--display); letter-spacing: .1em; }
+body.touch #chat { bottom: auto; top: 64px; left: calc(env(safe-area-inset-left, 0px) + 14px); width: min(300px, 40vw); }
+body:not(.ingame) #chat { bottom: 20px; }
+body.touch:not(.ingame) #chat { top: auto; bottom: 14px; }
+@media (max-width: 900px) { #playmap { width: 200px; } #chat { width: min(300px, calc(100vw - 260px)); } }
 #keyhint { position: fixed; right: 20px; bottom: 36px; font: 600 13px/1 var(--body); color: rgba(255,255,255,.5); pointer-events: none; }
 
 /* ---------- play call (playbook) ---------- */

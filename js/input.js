@@ -23,6 +23,9 @@ export class Input {
     this.handlers = { key: [], down: [], up: [], lock: [] };
     if (this.touch) this.locked = true;
     window.addEventListener('keydown', (e) => {
+      // typing in a text box (chat, your name): the game ignores those keys entirely
+      const t = e.target;
+      if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['checkbox', 'range', 'radio', 'button'].includes(t.type)))) return;
       if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (!e.repeat) this.handlers.key.forEach((f) => f(e.code, e));
       this.keys.add(e.code);

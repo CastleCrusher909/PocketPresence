@@ -520,7 +520,9 @@ export class PlaySim {
     p.humanPush = !!(ctrl && ctrl.f > 0);
     p.humanBack = !!(ctrl && ctrl.f < 0);
     if (p.engaged) return;                     // the block moves us; W/S steer it (updateBlocks)
-    if (pre || !ctrl || p.down || this.phase === 'dead') {
+    // defenders may move around before the snap (shift, show blitz, cheat over), on their side of the ball
+    const preMove = pre && p.team === 'def' && ctrl;
+    if ((pre && !preMove) || !ctrl || p.down || this.phase === 'dead') {
       p.vx *= Math.max(0, 1 - dt * 10);
       p.vz *= Math.max(0, 1 - dt * 10);
       if (!pre) { p.x += p.vx * dt; p.z += p.vz * dt; }
@@ -528,7 +530,7 @@ export class PlaySim {
       return;
     }
     const isQB = p === this.qb;
-    const top = ctrl.sprint ? p.maxSpeed : isQB ? 5.0 : p.maxSpeed * 0.72;
+    const top = preMove ? p.maxSpeed * 0.5 : ctrl.sprint ? p.maxSpeed : isQB ? 5.0 : p.maxSpeed * 0.72;
     let tvx = ctrl.mx * top, tvz = ctrl.mz * top;
     if (this.t < p.stunUntil) { tvx *= 0.3; tvz *= 0.3; }
     const ax = tvx - p.vx, az = tvz - p.vz, a = Math.hypot(ax, az);
@@ -538,6 +540,19 @@ export class PlaySim {
     p.z += p.vz * dt;
     p.speed = Math.hypot(p.vx, p.vz);
     if (p.speed > 0.2) p.heading = Math.atan2(p.vx, p.vz);
+    if (preMove) {
+      if (!isFinite(p.x) || !isFinite(p.z)) { p.x = p.lx ?? p.x0 ?? 0; p.z = p.lz ?? this.z0 - 5; p.vx = p.vz = p.speed = 0; }
+      if (p.z > this.z0 - 0.7) { p.z = this.z0 - 0.7; p.vz = Math.min(0, p.vz); }   // stay out of the neutral zone
+      p.x = clamp(p.x, -HW + 0.5, HW - 0.5);
+      if (p.speed > 0.6) p.anim.pose = 'idle';
+      for (const o of this.all) {                // don't walk through anyone
+        if (o === p) continue;
+        const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), rr = p.radius + o.radius;
+        if (d < rr && d > 1e-4) { p.x = o.x + dx / d * rr; p.z = o.z + dz / d * rr; }
+      }
+      if (isFinite(p.x) && isFinite(p.z)) { p.lx = p.x; p.lz = p.z; }
+      return;
+    }
     if (isQB) this.checkQBRunner();
     if (this.phase !== 'live') return;
     // assisted blocking: run into a defender to lock onto him
@@ -602,7 +617,7 @@ export class PlaySim {
       return;
     }
     if (kind === 'dive') {
-      if (p.y > 0.01 || (p === this.qb && this.carrier === this.qb && !this.qbRunner && !(this.play.run && this.play.run.type === 'qb'))) return;
+      if (p.y > 0.01 || (p === this.qb && this.ball.state === 'snap')) return;
       const dx = Math.sin(p.face), dz = Math.cos(p.face);
       const v = Math.max(8.5, p.speed + 2.5);
       p.vx = dx * v; p.vz = dz * v;

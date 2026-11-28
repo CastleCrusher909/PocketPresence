@@ -102,6 +102,11 @@
   </div>
 
   <!-- music / sound effects toggles: always visible (menu, game, pause) -->
+  <div id="chat" class="hidden" aria-label="Chat">
+    <div id="chatLog" aria-live="polite"></div>
+    <form id="chatForm" autocomplete="off"><input id="chatIn" maxlength="120" placeholder="Say something · Enter to send" aria-label="Chat message" spellcheck="false"></form>
+    <button id="chatBtn" type="button" class="t-chat">CHAT</button>
+  </div>
   <div id="soundBtns">
     <button id="btnMusic" class="snd-btn" type="button" aria-label="Music" aria-pressed="true" title="Music on (M)">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 17V5l10-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="17" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path class="snd-x" d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -249,6 +254,7 @@
         <tr><td>Tab</td><td>Audible (change the play before the snap)</td></tr>
         <tr><td>R</td><td>Show / hide route lines before the snap</td></tr>
         <tr><td>T</td><td>Show / hide receiver tags</td></tr>
+        <tr><td>Enter (online)</td><td>Chat with the room</td></tr>
         <tr><td>Arrow keys</td><td>Look around without the mouse</td></tr>
         <tr><td>Esc or P</td><td>Pause menu</td></tr>
       </table>
