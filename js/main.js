@@ -181,10 +181,41 @@ document.getElementById('btnRestart').addEventListener('click', (e) => {
 });
 // pause-menu settings apply immediately
 const pSens = document.getElementById('pSens'), pDiff = document.getElementById('pDiff');
-const pSound = document.getElementById('pSound'), pTags = document.getElementById('pTags'), pRoutes = document.getElementById('pRoutes');
+const pTags = document.getElementById('pTags'), pRoutes = document.getElementById('pRoutes');
 pSens.addEventListener('input', () => { settings.sensitivity = +pSens.value; optSens.value = pSens.value; optSens.dispatchEvent(new Event('input')); syncPauseUI(); });
 pDiff.addEventListener('change', () => { settings.difficulty = pDiff.value; sim.diff = DIFFICULTY[pDiff.value]; document.getElementById('optDiff').value = pDiff.value; });
-pSound.addEventListener('change', () => { settings.sound = pSound.checked; audio.setEnabled(pSound.checked); });
+// music and sound effects: pause-menu switches, the corner buttons and the M / N keys all go through here
+const pMusic = document.getElementById('pMusic'), pSfx = document.getElementById('pSfx');
+const btnMusic = document.getElementById('btnMusic'), btnSfx = document.getElementById('btnSfx');
+try {
+  const saved = JSON.parse(localStorage.getItem('pp-sound') || '{}');
+  if (saved.music === false) settings.music = false;
+  if (saved.sfx === false) settings.sfx = false;
+} catch (e) { /* storage blocked: keep defaults */ }
+function applySound() {
+  audio.setMusic(settings.music !== false);
+  audio.setSfx(settings.sfx !== false);
+  pMusic.checked = settings.music !== false;
+  pSfx.checked = settings.sfx !== false;
+  btnMusic.classList.toggle('off', settings.music === false);
+  btnSfx.classList.toggle('off', settings.sfx === false);
+  btnMusic.setAttribute('aria-pressed', String(settings.music !== false));
+  btnSfx.setAttribute('aria-pressed', String(settings.sfx !== false));
+  btnMusic.title = settings.music === false ? 'Music off (M)' : 'Music on (M)';
+  btnSfx.title = settings.sfx === false ? 'Sound effects off (N)' : 'Sound effects on (N)';
+  try { localStorage.setItem('pp-sound', JSON.stringify({ music: settings.music !== false, sfx: settings.sfx !== false })); } catch (e) { /* ignore */ }
+}
+function setSound(kind, on, toast = false) {
+  settings[kind] = on;
+  audio.init();
+  applySound();
+  if (toast && state !== 'menu') hud.toast(kind === 'music' ? (on ? 'Music on' : 'Music off') : (on ? 'Sound effects on' : 'Sound effects off'));
+}
+pMusic.addEventListener('change', () => setSound('music', pMusic.checked));
+pSfx.addEventListener('change', () => setSound('sfx', pSfx.checked));
+btnMusic.addEventListener('click', (e) => { e.stopPropagation(); setSound('music', settings.music === false); btnMusic.blur(); });
+btnSfx.addEventListener('click', (e) => { e.stopPropagation(); setSound('sfx', settings.sfx === false); btnSfx.blur(); });
+applySound();
 pTags.addEventListener('change', () => { showTags = pTags.checked; });
 pRoutes.addEventListener('change', () => { showRoutes = pRoutes.checked; });
 const pReplays = document.getElementById('pReplays');
@@ -208,7 +239,8 @@ function syncPauseUI() {
   document.getElementById('pSensVal').textContent = `${(+settings.sensitivity).toFixed(1)}×`;
   pDiff.value = settings.difficulty;
   document.querySelectorAll('#pDiffSeg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === settings.difficulty)));
-  pSound.checked = settings.sound !== false;
+  pMusic.checked = settings.music !== false;
+  pSfx.checked = settings.sfx !== false;
   pTags.checked = showTags;
   pRoutes.checked = showRoutes;
   pReplays.checked = settings.replays !== false;
@@ -675,12 +707,15 @@ function delayOfGame() {
 }
 
 // ------------------------------------------------------------------ input
-input.on('key', (code) => {
+input.on('key', (code, e) => {
   audio.init();
   if (!document.getElementById('help').classList.contains('hidden')) {
     if (code === 'KeyH' || code === 'Escape' || code === 'Enter') toggleHelp(false);
     return;
   }
+  const typing = e && e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'range';
+  if (!typing && code === 'KeyM') { setSound('music', settings.music === false, true); return; }
+  if (!typing && code === 'KeyN') { setSound('sfx', settings.sfx === false, true); return; }
   if ((code === 'Escape' || code === 'KeyP') && state !== 'menu') {
     if (state === 'paused' || mp.menuOpen) { if (performance.now() - pausedAt > 200) resume(); }
     else pause();
@@ -843,7 +878,7 @@ function onSimEvent(e) {
     case 'catch': audio.catchSnd(); exciteBoost = Math.max(exciteBoost, 0.5); break;
     case 'drop': audio.thud(0.3, 260); hud.toast('Dropped!'); break;
     case 'breakup': audio.thud(0.5, 200); hud.toast('Broken up!'); break;
-    case 'int': audio.groan(); hud.toast('INTERCEPTED!', 1600); if (me) viewmodel.set('hidden'); break;
+    case 'int': hud.toast('INTERCEPTED!', 1600); if (me) viewmodel.set('hidden'); break;
     case 'tackle':
     case 'sack':
       audio.hit();
@@ -1043,7 +1078,7 @@ function renderFrame(dt) {
   exciteBoost = Math.max(0, exciteBoost - dt * 0.25);
   excite = lerp(excite, Math.max(target, exciteBoost), clamp(dt * 3, 0, 1));
   stadium.update(time, excite, game ? game.losZ - 8 : 17);
-  audio.setCrowd(excite);
+  audio.setMusicScene(state === 'menu' ? 'menu' : state === 'live' ? 'live' : 'idle');
   if (boardMsgT > 0) boardMsgT -= dt;
   if (game) {
     stadium.scoreboard.draw(boardMsgT > 0 ? { message: boardMsg } : {

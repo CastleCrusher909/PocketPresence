@@ -99,6 +99,16 @@
     <div id="keyhint">H&nbsp;Controls · T&nbsp;Tags · R&nbsp;Routes · Tab&nbsp;Audible</div>
   </div>
 
+  <!-- music / sound effects toggles: always visible (menu, game, pause) -->
+  <div id="soundBtns">
+    <button id="btnMusic" class="snd-btn" type="button" aria-label="Music" aria-pressed="true" title="Music on (M)">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 17V5l10-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="17" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path class="snd-x" d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+    <button id="btnSfx" class="snd-btn" type="button" aria-label="Sound effects" aria-pressed="true" title="Sound effects on (N)">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="snd-wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="snd-x" d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+
   <div id="vignette"></div>
   <div id="fade"></div>
 
@@ -261,7 +271,8 @@
           <input id="pSens" class="slider" type="range" min="0.3" max="2.5" step="0.1" value="1" aria-label="Mouse sensitivity">
           <div class="slider-ends"><span>Slow</span><span>Fast</span></div>
         </div>
-        <label class="switch-row"><span>Sound</span><input type="checkbox" class="switch" id="pSound" checked></label>
+        <label class="switch-row"><span>Music <kbd>M</kbd></span><input type="checkbox" class="switch" id="pMusic" checked></label>
+        <label class="switch-row"><span>Sound effects <kbd>N</kbd></span><input type="checkbox" class="switch" id="pSfx" checked></label>
         <label class="switch-row"><span>Receiver tags</span><input type="checkbox" class="switch" id="pTags" checked></label>
         <label class="switch-row"><span>Route lines before the snap</span><input type="checkbox" class="switch" id="pRoutes" checked></label>
         <label class="switch-row" id="pDrivesRow"><span>Play the opponent's drives on defense</span><input type="checkbox" class="switch" id="pDrives" checked></label>

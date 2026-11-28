@@ -456,6 +456,18 @@ body.touch #menuHelp, body.touch #keyhint { display: none; }
 .t-routes.off { color: var(--text-3); }
 .t-pause { left: calc(env(safe-area-inset-left, 0px) + 14px); top: 14px; width: 42px; height: 42px; border-radius: var(--r); }
 
+/* music / sound effects toggles: top right on desktop, beside the pause button on touch */
+#soundBtns { position: fixed; top: 14px; right: 16px; z-index: 40; display: flex; gap: 8px; }
+.snd-btn { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border-radius: var(--r); border: 1px solid var(--line-2); background: rgba(10,17,30,.72); color: var(--text); cursor: pointer; transition: background .15s, color .15s; }
+.snd-btn:hover { background: var(--bg-2); }
+.snd-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.snd-btn .snd-x { display: none; }
+.snd-btn.off { color: var(--text-3); }
+.snd-btn.off .snd-x { display: inline; }
+.snd-btn.off .snd-wave { display: none; }
+body.touch #soundBtns { right: auto; left: calc(env(safe-area-inset-left, 0px) + 64px); }
+body.touch:not(.ingame) #soundBtns { left: calc(env(safe-area-inset-left, 0px) + 14px); }
+
 /* rotate notice: phones held upright during a game */
 #rotate { display: none; }
 @media (orientation: portrait) {

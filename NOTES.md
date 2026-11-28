@@ -80,9 +80,13 @@ Tokens live at the top of `css/style.css`. Rules:
 - Start menu: centered title screen (built from a ChatGPT brief James supplied). Small gold kicker over a one-line title, a broadcast matchup bar with a small VS, one settings bar (5 equal columns; a clean 3 + 2 below 1060px; 2 columns on phones, with the slider spanning the row), custom selects with a chevron, a slider box that shows the value, smaller KICK OFF / PLAY A FRIEND buttons with a lift on hover, and a keycap controls guide (static markup in `index.html`, not built in JS). An edge-darkening gradient sits over the live stadium, and the backdrop camera is a slow, high drift behind the offense (`state === 'menu'` in `renderFrame`; it used to sit inside the center's helmet). **Tried and rejected:** a left-side panel menu modeled on Stihball, which James reverted.
 - Pause screen: left column = score + menu list, right column = settings (segmented difficulty, gold slider, switches). In-game panels hide while paused; the score bug stays visible.
 
-## Sound
+## Sound (2026-11-28)
 
-- No constant crowd background (removed 2026-11-28): the looping filtered-noise "crowd bed" in `audio.js` just sounded like a fan running, so James asked for it gone. `setCrowd()` is a no-op. The short event roar on big plays/TDs, groans and other one-shot sounds stay.
+- **No crowd noise at all.** The looping crowd bed, the big-play roar, cheers and groans were all filtered noise that sounded like a fan running. James had them removed. `play('cheer'|'groan'|'groanSoft')` now does nothing.
+- **Big plays get a stinger** (`audio.stinger()`): one of four, never the same one twice in a row. They are a stadium horn, a brass fanfare, a drum hit with a cymbal crash, and an arcade power-up. `'td'` plays it full and `'roar'` (big gains, FGs, 2-pt, defensive turnovers) a bit softer. The music dips under it.
+- **Music** loops four synthesized tracks (drumline, broadcast anthem, chill beat, retro arcade). Each is one 2-second bar; a track plays 16 bars (~32 s), then the next one starts, and the first track is random. A 200 ms timer schedules one bar ahead and jumps ahead after gaps (background tabs throttle timers). Volume depends on the scene: loudest on the menu, quieter between plays, almost silent during a live play (`setMusicScene`, called every frame).
+- James picked these in a playable options panel and chose to use all four tracks and all four stingers.
+- **Mute:** separate Music and Sound effects controls. The corner buttons are always visible: top right on desktop, and next to the pause button on touch screens. M and N toggle them (ignored while you're typing in a text field), and there are matching switches in the pause menu. Saved in `localStorage` under `pp-sound`. Sound effects off also silences the "Hut!" voice.
 
 ## Hosting
 
@@ -157,3 +161,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-27: Phone and tablet play: on-screen touch controls (joystick, drag to look, hold-to-charge THROW with slide-to-aim, PUMP/SNAP/AUDIBLE/ROUTES/pause buttons, JUMP/SWIM/SWAT for other positions), compact landscape menu and HUD, rotate notice, lighter rendering on phones. How to Play updated.
 - 2026-11-27: Room games: any number of players per room, each picking a team plus offense and defense positions in a lobby (first come, computer fills the rest, switch to any open spot). QB calls offense, Mike calls defense. Late join between plays, heartbeat drops vanished players. How to Play updated.
 - 2026-11-28: Removed the constant stadium crowd hiss (sounded like a fan). Event roars and other sounds kept.
+- 2026-11-28: Removed all crowd noise. Added music (4 synthesized tracks in rotation, quieter during plays), 4 big-play stingers in place of the roar, and separate Music / Sound effects toggles (corner buttons, M / N, pause menu, remembered).

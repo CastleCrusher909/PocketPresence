@@ -41,7 +41,8 @@ export const DEFAULT_SETTINGS = {
   difficulty: 'pro',
   sensitivity: 1.0,
   showTags: true,
-  sound: true,
+  music: true,
+  sfx: true,
   replays: true,
   oppDrives: 'play',        // single player: 'play' the computer's drives on defense, or 'sim' them
 };
