@@ -115,7 +115,7 @@ export class PlaySim {
       Object.assign(p, {
         x: spot.x, z: spot.z, vx: 0, vz: 0, speed: 0,
         engaged: null, stunUntil: 0, slowUntil: 0, down: false, hist: [], route: null, routeIdx: 0,
-        settled: false, attempted: false, attack: false, breakAt: Infinity, assign: null, tackleCd: 0,
+        settled: false, attempted: false, attack: false, breakAt: Infinity, assign: null, tackleCd: 0, diveUntil: 0, diveCd: 0, y: 0, vy: 0, diveEnd: 0, diveLanded: true, downUntil: 0,
         noEngage: {}, rushSide: 0, blockTarget: null, settleX: 0, reactAt: 0, jam: 0,
         rushing: false, decided: false, celebrate: false, faceLock: false, reach: false, isBlocker: false, cut: false, holeX: null, holeT: -1,
         goUpUntil: 0, swimCd: 0, humanPush: false, humanBack: false,
@@ -453,6 +453,7 @@ export class PlaySim {
       // non-moving players face their facing target
       if (p.speed > 0.5 && !p.engaged && !p.faceLock) p.face = p.heading;
       if (this.t < (p.goUpUntil || 0) && !p.down && !p.engaged) p.anim.pose = 'reach';
+      if (this.t < (p.diveEnd || 0)) { p.anim.pose = 'down'; p.anim.fallDir = 1; }
       animatePlayer(p, dt);
       p.model.visible = p.key !== this.fpKey;
     }
@@ -489,6 +490,31 @@ export class PlaySim {
   // A human-controlled player of any position: WASD relative to where they look, Shift to sprint.
   updateHuman(p, dt, ctrl, pre) {
     if (!p) return;
+    // jump arc (Space / click for the ball)
+    if (p.y > 0 || p.vy > 0) {
+      p.vy -= 10.73 * dt;
+      p.y = Math.max(0, p.y + p.vy * dt);
+      if (p.y === 0) p.vy = 0;
+    }
+    // dive (C): a forward lunge you can't steer, then you hit the turf
+    if (this.t < p.diveEnd) {
+      p.x += p.vx * dt; p.z += p.vz * dt;
+      p.vx *= Math.max(0, 1 - dt * 1.4); p.vz *= Math.max(0, 1 - dt * 1.4);
+      p.speed = Math.hypot(p.vx, p.vz);
+      return;
+    }
+    if (!p.diveLanded) {
+      p.diveLanded = true;
+      if (this.phase === 'live' && p === this.carrier && this.ball.state === 'held') {
+        // a diving ball carrier is down where he lands
+        if (p.team === 'off' && p.z < -50) this.endPlay({ kind: 'td', carrier: p });
+        else this.endPlay({ kind: p.team === 'off' ? 'tackle' : 'intDown', spotX: p.x, spotZ: p.z, carrier: p, dive: true });
+        return;
+      }
+      p.down = true; p.anim.pose = 'down'; p.downUntil = this.t + 0.7;
+      p.vx = p.vz = p.speed = 0;
+    }
+    if (p.down && p.downUntil && this.t > p.downUntil && this.phase === 'live') { p.down = false; p.downUntil = 0; p.anim.pose = 'idle'; }
     p.faceLock = true;
     if (ctrl) p.face = (ctrl.lookYaw || 0) + Math.PI;
     p.humanPush = !!(ctrl && ctrl.f > 0);
@@ -548,7 +574,44 @@ export class PlaySim {
       this.emit({ type: 'swim', who: key });
       return;
     }
-    p.goUpUntil = this.t + 0.6;
+    // defender near the ball carrier: dive at him (a burst toward him with a longer tackle reach)
+    const c = this.carrier;
+    if (c && c.team !== p.team && this.ball.state === 'held' && !p.down && this.t >= (p.diveCd || 0)) {
+      const dx = c.x + c.vx * 0.15 - p.x, dz = c.z + c.vz * 0.15 - p.z, d = Math.hypot(dx, dz);
+      if (d < 3.6) {
+        p.diveCd = this.t + 0.9;
+        p.diveUntil = this.t + 0.45;
+        p.vx = dx / d * 9.5; p.vz = dz / d * 9.5;
+        p.stunUntil = 0;
+        this.emit({ type: 'dive', who: key });
+        return;
+      }
+    }
+    this.humanMove(key, 'jump');
+  }
+
+  // Jump (Space, or click for the ball) and dive (C) for any human player.
+  humanMove(key, kind) {
+    const p = this.by[key];
+    if (!p || this.phase !== 'live' || p.down || p.engaged || this.t < p.diveEnd) return;
+    if (kind === 'jump') {
+      p.goUpUntil = this.t + 0.75;               // reach for the ball while in the air
+      if (p.y > 0.01) return;
+      p.vy = 4.4; p.y = 0.001;
+      this.emit({ type: 'jump', who: key });
+      return;
+    }
+    if (kind === 'dive') {
+      if (p.y > 0.01 || (p === this.qb && this.carrier === this.qb && !this.qbRunner && !(this.play.run && this.play.run.type === 'qb'))) return;
+      const dx = Math.sin(p.face), dz = Math.cos(p.face);
+      const v = Math.max(8.5, p.speed + 2.5);
+      p.vx = dx * v; p.vz = dz * v;
+      p.diveEnd = this.t + 0.5; p.diveLanded = false;
+      p.diveUntil = this.t + 0.5;                // longer tackle reach while flying (defenders)
+      p.goUpUntil = 0;
+      p.anim.pose = 'down'; p.anim.fallDir = 1;
+      this.emit({ type: 'dive', who: key });
+    }
   }
 
   // A human running back takes the handoff by getting to the QB.
@@ -858,7 +921,9 @@ export class PlaySim {
       const v = clamp(push * 1.8, -0.7, 1.7);
       // shed meter
       const ratio = clamp(rp / bp, 0.25, 2.5);
-      pair.meter += dt * ratio * rand(0.55, 1.45) * (1 + pair.t * 0.15);
+      // a human linebacker or DB stuck on a blocker gets off it much sooner (blocks feel endless in first person)
+      const humanBack7 = this.isHuman(r) && r.role !== 'DE' && r.role !== 'DT';
+      pair.meter += dt * ratio * rand(0.55, 1.45) * (1 + pair.t * 0.15) * (humanBack7 ? 2.6 : 1);
       const thr = pair.threshold * (pair.type === 'pass' && r.role === 'DE' ? 0.92 : 1);
       if (pair.meter > thr || (this.thrown && pair.type === 'pass' && pair.t > 0.5 && Math.random() < dt * 1.5) || (c && c !== qb && pair.type === 'pass')) {
         // defender beats the block (swim / rip) or disengages to pursue
@@ -1290,14 +1355,19 @@ export class PlaySim {
     for (const q of opp) {
       if (q.down || q.engaged || this.t < q.stunUntil || this.t < q.tackleCd) continue;
       const d = dist(q.x, q.z, c.x, c.z);
-      if (d > q.radius + c.radius + 0.08) continue;
-      q.tackleCd = this.t + 0.7;
+      // human tacklers are assisted: from first person it's hard to judge contact exactly, so they
+      // get a longer reach (more still mid-dive) and a much better chance to bring him down
+      const human = this.isHuman(q), diving = this.t < (q.diveUntil || 0);
+      const reach = q.radius + c.radius + 0.08 + (human ? (diving ? 1.1 : 0.55) : 0);
+      if (d > reach) continue;
+      q.tackleCd = this.t + (human ? 0.35 : 0.7);
       const pocketQB = c === this.qb && !this.qbRunner;
       let pt = pocketQB ? 0.9 : 0.5 + q.tackle * 0.38 + (nearby - 1) * 0.12;
       if (q === this.qb) pt = 0.68;
       if (this.t < c.slowUntil) pt += 0.1;
+      if (human) pt = Math.max(pt, diving ? 0.95 : 0.85);
       if (Math.random() < clamp(pt, 0.3, 0.97)) { this.tackle(c, q); return; }
-      q.stunUntil = this.t + 0.8;
+      q.stunUntil = this.t + (human ? 0.3 : 0.8);
       c.slowUntil = this.t + 0.35;
       this.emit({ type: 'brokenTackle', who: c.key });
     }
@@ -1375,12 +1445,14 @@ export class PlaySim {
       +m.quaternion.x.toFixed(3), +m.quaternion.y.toFixed(3), +m.quaternion.z.toFixed(3), +m.quaternion.w.toFixed(3), m.visible ? 1 : 0];
     return { P, B, ph: this.phase, bs: this.ball.state, ct: this.canThrow() ? 1 : 0, qr: this.qbRunner ? 1 : 0,
       cq: this.carrier === this.qb ? 1 : 0, kneel: this.result && this.result.kneel ? 1 : 0,
-      ti: this.ball.state === 'air' && this.throwInfo ? [+this.throwInfo.x.toFixed(1), +this.throwInfo.z.toFixed(1)] : null };
+      ti: this.ball.state === 'air' && this.throwInfo ? [+this.throwInfo.x.toFixed(1), +this.throwInfo.z.toFixed(1)] : null,
+      Y: this.all.reduce((a, p, i) => { if (p.y > 0.01) a.push(i, +p.y.toFixed(2)); return a; }, []) };
   }
 
   // Guest side: take the host's snapshot as the target state.
   applyNet(n) {
     this.net = n;
+    this.netAt = performance.now();
     this.phase = n.ph;
     this.ball.state = n.bs;
     this.qbRunner = !!n.qr;
@@ -1396,19 +1468,28 @@ export class PlaySim {
       p.anim.pose = POSES[n.P[o + 5]] || 'idle';
       p.anim.fallDir = n.P[o + 6];
       p.speed = Math.hypot(p.vx, p.vz);
+      p.ty = 0;
     }
+    const Y = n.Y || [];
+    for (let i = 0; i < Y.length; i += 2) if (this.all[Y[i]]) this.all[Y[i]].ty = Y[i + 1];
   }
 
   // Guest side: glide toward the latest snapshot and animate.
   animateNet(dt) {
     const n = this.net;
     if (!n) return;
-    const k = Math.min(1, dt * 18);
+    // Snapshots arrive ~30 times a second but unevenly over the internet. Chasing each one made the
+    // view (you look out of your player's eyes) judder, so aim at where the player should be *now*
+    // (last snapshot + velocity × its age, capped) and ease toward it.
+    const age = Math.min(0.12, (performance.now() - (this.netAt || 0)) / 1000);
+    const k = Math.min(1, dt * 12);
     for (const p of this.all) {
+      const ex = p.tx + (p.down ? 0 : p.vx * age), ez = p.tz + (p.down ? 0 : p.vz * age);
       // snap instead of gliding across the field when a new play is set up
-      if (Math.hypot(p.tx - p.x, p.tz - p.z) > 6) { p.x = p.tx; p.z = p.tz; }
-      p.x += (p.tx - p.x) * k;
-      p.z += (p.tz - p.z) * k;
+      if (Math.hypot(ex - p.x, ez - p.z) > 6) { p.x = ex; p.z = ez; }
+      p.x += (ex - p.x) * k;
+      p.z += (ez - p.z) * k;
+      p.y = (p.y || 0) + ((p.ty || 0) - (p.y || 0)) * Math.min(1, dt * 20);
       animatePlayer(p, dt);
       p.model.visible = p.key !== this.fpKey;
     }

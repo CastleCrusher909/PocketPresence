@@ -250,12 +250,23 @@ export class HUD {
     });
     this.modalActions = actions;
   }
+  // Pre-snap play map (route lines from above), so you can read the play from first person.
+  showPlaymap(play, you) {
+    const el = $('#playmap');
+    const id = play.id + '|' + you;
+    if (el.dataset.id !== id) {
+      el.dataset.id = id;
+      el.innerHTML = `<div class="pm-head"><span>${play.name}</span><span class="pm-you">${you === 'QB' ? '' : 'YOU = ◯'}</span></div>${playSVG(play, you)}`;
+    }
+    el.classList.remove('hidden');
+  }
+  hidePlaymap() { $('#playmap').classList.add('hidden'); }
   hideModal() { this.el.modal.classList.add('hidden'); this.modalActions = null; }
   modalOpen() { return !this.el.modal.classList.contains('hidden'); }
 }
 
 // Mini play diagram for the play-call cards.
-function playSVG(play) {
+function playSVG(play, you = null) {
   const W = 200, H = 120;
   const F = offenseFormation(play.form, 0, 0);
   const sx = (x) => ((x + 26.7) / 53.4) * W;
@@ -308,6 +319,10 @@ function playSVG(play) {
     const isLine = ['C', 'LG', 'RG', 'LT', 'RT'].includes(k);
     if (isLine) s += `<rect x="${sx(p.x) - 3.5}" y="${sy(p.z) - 3.5}" width="7" height="7" fill="#fff"/>`;
     else s += `<circle cx="${sx(p.x)}" cy="${sy(p.z)}" r="4" fill="${k === 'QB' ? '#ffd21f' : '#fff'}"/>`;
+  }
+  if (you && F[you]) {        // circle your own spot on the pre-snap map
+    const p = F[you];
+    s += `<circle cx="${sx(p.x)}" cy="${sy(p.z)}" r="8" fill="none" stroke="#ffd21f" stroke-width="2.4"/>`;
   }
   s += '</svg>';
   return s;

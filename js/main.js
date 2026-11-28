@@ -94,7 +94,7 @@ let rp = null;
 // roster: [{ id, name, team, off, def, ingame }], kept by the host and mirrored to every guest.
 // playKeys: { id: position key } frozen for the current play (changes apply from the next play).
 const mp = {
-  role: 'solo', link: null, links: new Map(), myId: 'h', nextId: 2, roster: [], playKeys: {}, callers: {}, lastSeen: {},
+  role: 'solo', link: null, links: new Map(), myId: 'h', nextId: 2, roster: [], playKeys: {}, callers: {}, lastSeen: {}, away: {},
   myTeam: 'home', remoteIn: {}, sendT: 0, menuOpen: false, awaitingPAT: null, offSeen: 'home', specInit: false,
 };
 const isMP = () => mp.role !== 'solo';
@@ -816,10 +816,15 @@ input.on('key', (code, e) => {
     }
     return;
   }
+  if (state === 'live' && (code === 'Space' || code === 'KeyC')) {
+    const kind = code === 'Space' ? 'jump' : 'dive';
+    if (mp.role === 'guest') send({ t: 'move', kind }); else sim.humanMove(localKey(), kind);
+    return;
+  }
   if (state === 'presnap') {
     if (code === 'Space') doSnap();
     if (code === 'Tab' && localSide() === 'off' && (!isMP() || amCaller('off'))) { if (mp.role === 'guest') send({ t: 'audible' }); else toPlaycall(true); }
-    if (code === 'KeyR') { showRoutes = !showRoutes; }
+    if (code === 'KeyR') { showRoutes = !showRoutes; pRoutes.checked = showRoutes; hud.toast(showRoutes ? 'Route lines on' : 'Route lines off'); }
     return;
   }
 });
@@ -1059,11 +1064,65 @@ function roleHint(key) {
   if (['X', 'Z', 'H'].includes(key)) return TK('Run your route · click to go up for the ball', 'Run your route · tap JUMP to go up for the ball');
   if (['LT', 'LG', 'C', 'RG', 'RT'].includes(key)) return TK('Run into a rusher to block · hold <kbd>W</kbd> to drive · <kbd>S</kbd> to let go', 'Run into a rusher to block · push forward to drive · pull back to let go');
   if (['DE_L', 'DT_L', 'DT_R', 'DE_R'].includes(key)) return TK('<kbd>CLICK</kbd> swim past your blocker · hold <kbd>W</kbd> to bull rush', 'Tap SWIM to get past your blocker · push forward to bull rush');
-  return TK('Tackle on contact · <kbd>CLICK</kbd> near the ball to swat or pick it', 'Tackle on contact · tap SWAT near the ball to knock it down or pick it');
+  return TK('Run into the runner to tackle · <kbd>CLICK</kbd> to dive at him, shed a blocker or swat a pass', 'Run into the runner to tackle · tap SWAT to dive at him, shed a blocker or knock a pass down');
+}
+
+// ---- online name tags: every other human's name floats over their player, so you can tell
+// friends from the computer. Your own player has none (you're looking out of his eyes).
+const nameTags = new Map();      // player key -> { sprite, label }
+function makeNameTag(label, team) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '800 58px "Barlow Condensed", "Arial Narrow", sans-serif';
+  const w = Math.min(500, g.measureText(label).width + 52);
+  const x0 = (512 - w) / 2;
+  g.fillStyle = 'rgba(8,13,24,0.82)';
+  g.fillRect(x0, 10, w, 76);
+  g.fillStyle = TEAMS[team].accent;
+  g.fillRect(x0, 10, 9, 76);
+  g.fillStyle = '#ffffff';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(label, 256 + 4, 50, 440);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }));
+  sprite.center.set(0.5, 0);
+  sprite.scale.set(0.24, 0.045, 1);
+  sprite.renderOrder = 12;
+  scene.add(sprite);
+  return { sprite, label };
+}
+function clearNameTag(key) {
+  const t = nameTags.get(key);
+  if (!t) return;
+  scene.remove(t.sprite); t.sprite.material.map.dispose(); t.sprite.material.dispose();
+  nameTags.delete(key);
+}
+function updateNameTags() {
+  const want = new Map();
+  if (isMP() && game && state !== 'menu') {
+    for (const [id, key] of Object.entries(mp.playKeys)) {
+      if (id === mp.myId && state !== 'replay') continue;
+      const who = mp.roster.find((r) => r.id === id);
+      if (!who || !sim.by[key]) continue;
+      want.set(key, { label: (who.name || 'Player').slice(0, 16).toUpperCase(), team: who.team });
+    }
+  }
+  for (const key of [...nameTags.keys()]) {
+    const w = want.get(key);
+    if (!w || nameTags.get(key).label !== w.label + '|' + w.team) clearNameTag(key);
+  }
+  for (const [key, w] of want) {
+    if (!nameTags.has(key)) { const t = makeNameTag(w.label, w.team); t.label = w.label + '|' + w.team; nameTags.set(key, t); }
+    const p = sim.by[key], t = nameTags.get(key);
+    t.sprite.position.set(p.x, p.down ? 1.1 : 2.45, p.z);
+  }
 }
 
 // Camera, markers, crowd and HUD: shared by single player, host and guest.
 function renderFrame(dt) {
+  updateNameTags();
   const replaying = state === 'replay';
   const spectating = replaying;
   document.getElementById('replayTag').classList.toggle('hidden', !replaying);
@@ -1078,10 +1137,11 @@ function renderFrame(dt) {
   const pose = me.anim.pose;
   let targetEye = pre ? (pose === 'stance3' ? 1.3 : pose === 'stance2' ? 1.72 : under ? 1.7 : 1.93) : 1.93;
   if (isQB && sim.result && sim.result.kneel) targetEye = 1.05;
+  if (!pre && pose === 'down' && !qbTackled) targetEye = 0.75;      // diving / on the turf
   eyeH = lerp(eyeH, targetEye, clamp(dt * (pre ? 10 : 5), 0, 1));
   const spd = Math.hypot(me.vx, me.vz);
   const bob = Math.sin(time * (6 + spd * 1.1)) * 0.025 * clamp(spd / 6, 0, 1);
-  let y = eyeH + bob;
+  let y = eyeH + bob + (me.y || 0);
   let roll = 0, pAdd = 0;
   if (qbTackled) {
     fallT = Math.min(1, fallT + dt * 2.6);
@@ -1112,6 +1172,7 @@ function renderFrame(dt) {
   const routesOn = showRoutes && (state === 'presnap');
   routeFade = lerp(routeFade, routesOn ? 1 : 0, clamp(dt * (routesOn ? 8 : 3), 0, 1));
   markers.setRoutesOpacity(routeFade);
+  if (routesOn && game && lastPlay && localSide() === 'off' && !lastPlay.special) hud.showPlaymap(lastPlay, localKey()); else hud.hidePlaymap();
   let aimYds = 0;
   if (state === 'live' && charging && isQB) {
     const a = previewLanding(charge);
@@ -1186,6 +1247,7 @@ function renderFrame(dt) {
       mainLabel,
       canAct: !isQB || canThrowLocal(),
       canPump: live && isQB && canThrowLocal(),
+      canDive: live && (!isQB || !!sim.qbRunner) && !(['LT', 'LG', 'C', 'RG', 'RT'].includes(k)),
       snapLabel: presnap ? (def ? (isMP() ? null : 'READY') : (!isMP() || amCaller('off') ? 'SNAP' : null)) : null,
       canAudible: presnap && !def && (!isMP() || amCaller('off')),
       canRoutes: presnap && isQB,
@@ -1237,8 +1299,9 @@ function skipReplay() {
 // online: the replay ends once every player in the game has pressed skip
 function voteSkip(id) {
   if (!rp) return;
-  rp.votes.add(id);
-  const ids = mp.roster.filter((p) => p.ingame).map((p) => p.id);
+  if (id) rp.votes.add(id);
+  // players whose tab is in the background can't press skip, so they don't hold it up
+  const ids = mp.roster.filter((p) => p.ingame && !mp.away[p.id]).map((p) => p.id);
   if (ids.every((x) => rp.votes.has(x))) endReplay();
 }
 function replaySkipText() {
@@ -1366,6 +1429,8 @@ function hostMsg(m, id) {
       break;
     case 'pump': if (isQB) sim.pumpFake(); break;
     case 'act': if (state === 'live') sim.humanAct(key); break;
+    case 'vis': mp.away[id] = !!m.h; if (state === 'replay') voteSkip(null); break;
+    case 'move': if (state === 'live' && (m.kind === 'jump' || m.kind === 'dive')) sim.humanMove(key, m.kind); break;
     case 'patChoice': if (mp.awaitingPAT === id) (m.v === 'two' ? goForTwo : kickXP)(); break;
     case 'skipReplay': if (state === 'replay') voteSkip(id); break;
   }
@@ -1558,7 +1623,7 @@ function mpLeave() {
   if (mpRoom) mpRoom.cancel();
   mp.link = null; mpRoom = null; mp.links = new Map();
   const was = mp.role;
-  mp.role = 'solo'; mp.myId = 'h'; mp.roster = []; mp.playKeys = {}; mp.callers = {}; mp.remoteIn = {}; mp.started = false;
+  mp.role = 'solo'; mp.myId = 'h'; mp.away = {}; mp.roster = []; mp.playKeys = {}; mp.callers = {}; mp.remoteIn = {}; mp.started = false;
   mp.myTeam = 'home'; mp.menuOpen = false; mp.awaitingPAT = null;
   document.body.classList.remove('inroom', 'inroom-guest');
   for (const sel of document.querySelectorAll('#pause select.pos-select')) fillPosSelect(sel, sel.dataset.side, null);
@@ -1584,14 +1649,17 @@ function mpLost() {
 // pings every 2 s and anyone silent for 20 s is treated as gone (the host drops the player;
 // a guest whose host went quiet gets "Connection lost"). Closing the page says goodbye at once.
 const HEARTBEAT_MS = 2000, TIMEOUT_MS = 20000;
-setInterval(() => {
+let lastBeat = 0;
+function heartbeat() {
   if (!isMP()) return;
   const now = performance.now();
+  lastBeat = now;
   send({ t: 'ping' });
   if (mp.role === 'host') {
     for (const id of [...mp.links.keys()]) if (now - (mp.lastSeen[id] || now) > TIMEOUT_MS) { mp.links.get(id).close(); removePlayer(id); }
   } else if (now - (mp.lastSeen.host || now) > TIMEOUT_MS) mpLost();
-}, HEARTBEAT_MS);
+}
+setInterval(heartbeat, HEARTBEAT_MS);   // also driven by bgTick: hidden tabs throttle page timers hard
 window.addEventListener('pagehide', () => { if (isMP()) { send({ t: 'bye' }); mpLeave(); } });
 function setMpStatus(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
 
@@ -1724,6 +1792,32 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 onResize();
+
+// A hidden tab gets no animation frames, so when the host (whose browser runs the game) switched
+// tabs, the online game froze for everyone. While hidden in an online game, a tiny worker timer
+// (not throttled like page timers) keeps the game updating ~30 times a second, without drawing.
+let bgTicker = null;
+function bgTick() {
+  if (!document.hidden || !isMP()) return;
+  const now = performance.now();
+  let dt = Math.min(0.5, (now - last) / 1000);
+  last = now;
+  while (dt > 0) { const h = Math.min(0.05, dt); update(h); dt -= h; }
+  if (now - lastBeat > HEARTBEAT_MS) heartbeat();
+}
+document.addEventListener('visibilitychange', () => {
+  if (!isMP()) return;
+  if (mp.role === 'guest') send({ t: 'vis', h: document.hidden });
+  else { mp.away.h = document.hidden; if (state === 'replay') voteSkip(null); }
+  if (document.hidden && !bgTicker) {
+    try {
+      const src = 'setInterval(() => postMessage(0), 33);';
+      bgTicker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      bgTicker.onmessage = bgTick;
+    } catch (e) { bgTicker = null; }
+  }
+  if (!document.hidden) last = performance.now();
+});
 
 let last = performance.now();
 function frame(now) {

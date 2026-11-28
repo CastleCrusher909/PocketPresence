@@ -277,7 +277,7 @@ export function animatePlayer(p, dt) {
   // head tracks the ball / QB a little
   if (a.lookYaw !== undefined) rig.head.rotation.y = lerp(rig.head.rotation.y, clamp(a.lookYaw, -1, 1), k);
 
-  p.model.position.set(p.x, 0, p.z);
+  p.model.position.set(p.x, p.y || 0, p.z);
   p.model.rotation.y = angleLerp(p.model.rotation.y, p.face, clamp(dt * 10, 0, 1));
 }
 

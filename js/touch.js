@@ -25,6 +25,7 @@ export class TouchControls {
       <button class="t-btn t-pause" aria-label="Pause"><svg viewBox="0 0 12 14" width="12" height="14"><rect x="1" y="1" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="7.5" y="1" width="3.5" height="12" rx="1" fill="currentColor"/></svg></button>
       <button class="t-btn t-main"><span>THROW</span></button>
       <button class="t-btn t-pump">PUMP</button>
+      <button class="t-btn t-dive">DIVE</button>
       <button class="t-btn t-snap">SNAP</button>
       <button class="t-btn t-audible">AUDIBLE</button>
       <button class="t-btn t-routes">ROUTES</button>`;
@@ -32,7 +33,7 @@ export class TouchControls {
     const $ = (s) => root.querySelector(s);
     this.el = {
       left: $('.t-left'), right: $('.t-right'), stick: $('.t-stick'), knob: $('.t-knob'),
-      pause: $('.t-pause'), main: $('.t-main'), mainLabel: $('.t-main span'), pump: $('.t-pump'),
+      pause: $('.t-pause'), main: $('.t-main'), mainLabel: $('.t-main span'), pump: $('.t-pump'), dive: $('.t-dive'),
       snap: $('.t-snap'), audible: $('.t-audible'), routes: $('.t-routes'),
     };
 
@@ -66,6 +67,7 @@ export class TouchControls {
     }, opt);
     const tap = (el, fn) => el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }, opt);
     tap(this.el.pump, () => { input.virtualButton(2, true); input.virtualButton(2, false); });
+    tap(this.el.dive, () => input.tapKey('KeyC'));
     tap(this.el.snap, () => input.tapKey('Space'));
     tap(this.el.audible, () => input.tapKey('Tab'));
     tap(this.el.routes, () => input.tapKey('KeyR'));
@@ -114,6 +116,7 @@ export class TouchControls {
     if (ctx.mainLabel && this.el.mainLabel.textContent !== ctx.mainLabel) this.el.mainLabel.textContent = ctx.mainLabel;
     this.el.main.classList.toggle('dim', !ctx.canAct);
     show(this.el.pump, !!ctx.canPump);
+    show(this.el.dive, !!ctx.canDive);
     show(this.el.snap, !!ctx.snapLabel);
     if (ctx.snapLabel && this.el.snap.textContent !== ctx.snapLabel) this.el.snap.textContent = ctx.snapLabel;
     show(this.el.audible, !!ctx.canAudible);

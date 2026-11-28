@@ -158,10 +158,12 @@ export class Markers {
     this.fd.rotation.x = -Math.PI / 2; this.fd.position.y = 0.021;
     scene.add(this.los, this.fd);
     this.routes = new THREE.Group();
+    this.routes.renderOrder = 3;           // drawn over the players so linemen don't hide them
     scene.add(this.routes);
-    this.routeMat = new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
-    this.blockMat = new THREE.MeshBasicMaterial({ color: '#4aa3ff', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-    this.hotMat = new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
+    this.routeHalo = new THREE.MeshBasicMaterial({ color: '#05080f', transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+    this.routeMat = new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.92, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+    this.blockMat = new THREE.MeshBasicMaterial({ color: '#4aa3ff', transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+    this.hotMat = new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.92, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
 
     // landing marker: dark halo for contrast on turf, solid ring, tinted fill, tick marks,
     // a pulse, and a short beacon showing where the ball reaches catch height
@@ -255,32 +257,39 @@ export class Markers {
   showRoutes(routes) {
     this.clearRoutes();
     for (const r of routes) {
-      const pos = [];
-      const y = 0.03;
+      const pos = [], halo = [];
+      const y = 0.03, W = 0.5;
       if (r.kind === 'block') {
         const [x0, z0] = r.points[0], [x1, z1] = r.points[1];
-        pos.push(...ribbon([[x0, z0], [x1, z1]], 0.2, y));
+        pos.push(...ribbon([[x0, z0], [x1, z1]], W * 0.8, y));
+        halo.push(...ribbon([[x0, z0], [x1, z1]], W * 1.6, y));
         const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
         const px = -dz / l * 0.55, pz = dx / l * 0.55;
-        pos.push(...ribbon([[x1 - px, z1 - pz], [x1 + px, z1 + pz]], 0.2, y));
+        pos.push(...ribbon([[x1 - px, z1 - pz], [x1 + px, z1 + pz]], W * 0.8, y));
       } else {
-        pos.push(...ribbon(r.points, 0.24, y));
+        pos.push(...ribbon(r.points, W, y));
+        halo.push(...ribbon(r.points, W * 1.9, y));
         // arrow head
         const n = r.points.length;
         const [ax, az] = r.points[n - 2], [bx, bz] = r.points[n - 1];
         const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
         const ux = dx / l, uz = dz / l, px = -uz, pz = ux;
-        pos.push(bx + ux * 0.9, y, bz + uz * 0.9, bx + px * 0.55, y, bz + pz * 0.55, bx - px * 0.55, y, bz - pz * 0.55);
+        pos.push(bx + ux * 1.4, y, bz + uz * 1.4, bx + px * 0.95, y, bz + pz * 0.95, bx - px * 0.95, y, bz - pz * 0.95);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       const m = new THREE.Mesh(geo, r.kind === 'block' ? this.blockMat : r.kind === 'hot' ? this.hotMat : this.routeMat);
-      m.renderOrder = 2;
-      this.routes.add(m);
+      m.renderOrder = 4;
+      // dark halo underneath so the line reads on bright turf and paint
+      const hg = new THREE.BufferGeometry();
+      hg.setAttribute('position', new THREE.Float32BufferAttribute(halo, 3));
+      const h = new THREE.Mesh(hg, this.routeHalo);
+      h.renderOrder = 3;
+      this.routes.add(h, m);
     }
   }
   setRoutesOpacity(o) {
-    this.routeMat.opacity = 0.92 * o; this.blockMat.opacity = 0.9 * o; this.hotMat.opacity = 0.92 * o;
+    this.routeMat.opacity = 0.95 * o; this.blockMat.opacity = 0.9 * o; this.hotMat.opacity = 0.95 * o; this.routeHalo.opacity = 0.55 * o;
     this.routes.visible = o > 0.01;
   }
   // Fade the chevron out when it sits near the crosshair (screen center) so it never covers your aim.
