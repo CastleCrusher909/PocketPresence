@@ -25,23 +25,7 @@ export class GameAudio {
       d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.18; // pink-ish
     }
     this.noise = buf;
-    // crowd bed: two filtered noise layers
-    this.crowdGain = ctx.createGain();
-    this.crowdGain.gain.value = 0.16;
-    this.crowdGain.connect(this.master);
-    const mk = (freq, q, gain) => {
-      const src = ctx.createBufferSource();
-      src.buffer = buf; src.loop = true;
-      src.playbackRate.value = 0.8 + Math.random() * 0.4;
-      const f = ctx.createBiquadFilter();
-      f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-      const g = ctx.createGain(); g.gain.value = gain;
-      src.connect(f); f.connect(g); g.connect(this.crowdGain);
-      src.start();
-      return g;
-    };
-    mk(500, 0.6, 0.9);
-    mk(1400, 0.8, 0.5);
+    // (the constant crowd-bed hiss was removed 2026-11-28: it sounded like a fan running)
     this.roarGain = ctx.createGain();
     this.roarGain.gain.value = 0;
     this.roarGain.connect(this.master);
@@ -56,12 +40,8 @@ export class GameAudio {
     if (this.master) this.master.gain.value = on ? 0.8 : 0;
   }
 
-  // continuous crowd intensity 0..1
-  setCrowd(level) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.crowdGain.gain.setTargetAtTime(0.12 + level * 0.18, t, 0.4);
-  }
+  // the constant crowd bed is gone; kept as a no-op so callers need no change
+  setCrowd() {}
 
   roar(intensity = 1, dur = 3) {
     if (!this.ctx) return;

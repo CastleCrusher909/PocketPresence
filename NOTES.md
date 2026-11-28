@@ -80,6 +80,10 @@ Tokens live at the top of `css/style.css`. Rules:
 - Start menu: centered title screen (built from a ChatGPT brief James supplied). Small gold kicker over a one-line title, a broadcast matchup bar with a small VS, one settings bar (5 equal columns; a clean 3 + 2 below 1060px; 2 columns on phones, with the slider spanning the row), custom selects with a chevron, a slider box that shows the value, smaller KICK OFF / PLAY A FRIEND buttons with a lift on hover, and a keycap controls guide (static markup in `index.html`, not built in JS). An edge-darkening gradient sits over the live stadium, and the backdrop camera is a slow, high drift behind the offense (`state === 'menu'` in `renderFrame`; it used to sit inside the center's helmet). **Tried and rejected:** a left-side panel menu modeled on Stihball, which James reverted.
 - Pause screen: left column = score + menu list, right column = settings (segmented difficulty, gold slider, switches). In-game panels hide while paused; the score bug stays visible.
 
+## Sound
+
+- No constant crowd background (removed 2026-11-28): the looping filtered-noise "crowd bed" in `audio.js` just sounded like a fan running, so James asked for it gone. `setCrowd()` is a no-op. The short event roar on big plays/TDs, groans and other one-shot sounds stay.
+
 ## Hosting
 
 - Live at **https://pocketpresence.pages.dev** (Cloudflare Pages, connected to GitHub `CastleCrusher909/PocketPresence`, renamed from `Pocket-Presence` 2026-11-26). Every push to `main` redeploys; other branches get preview URLs. No build step: framework preset None, output directory `/`.
@@ -152,3 +156,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-27: Launch-checklist pass (from an Instagram checklist James shared): added a privacy page with links from the menu and How to Play, added it to the sitemap, and added `_redirects` so internal project files aren't served. Still open from it: phones get no touch controls or notice.
 - 2026-11-27: Phone and tablet play: on-screen touch controls (joystick, drag to look, hold-to-charge THROW with slide-to-aim, PUMP/SNAP/AUDIBLE/ROUTES/pause buttons, JUMP/SWIM/SWAT for other positions), compact landscape menu and HUD, rotate notice, lighter rendering on phones. How to Play updated.
 - 2026-11-27: Room games: any number of players per room, each picking a team plus offense and defense positions in a lobby (first come, computer fills the rest, switch to any open spot). QB calls offense, Mike calls defense. Late join between plays, heartbeat drops vanished players. How to Play updated.
+- 2026-11-28: Removed the constant stadium crowd hiss (sounded like a fan). Event roars and other sounds kept.
