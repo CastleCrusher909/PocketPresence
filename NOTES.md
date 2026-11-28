@@ -179,6 +179,8 @@ Tokens live at the top of `css/style.css`. Rules:
 - Other host-to-guest checks: the presnap `setup` keeps only real position keys in `m.keys` (your own must be a position on your current side). Before this, a bad key became your player-card label, written as HTML, and the card now uses `textContent` too. Snapshots may only set the play states in `GUEST_STATES` (not `menu`/`paused`). Replay camera and votes, `out` banners and `ev` events are type-checked. `sim.applyNet` drops a snapshot without a full position array and forces every number finite, so a bad host can't NaN the guest's scene.
 - Regression tests: `node --test tests/multiplayer-security.test.cjs` (Node 18+). Executes production handler source in a VM with transport/rendering stubs; covers rejection and legitimate paths. Does not substitute for a real multi-browser WebRTC playtest. Host and guests should all reload the updated client together (setup payload and charge protocol changed). Current coverage: 15 passing tests, plus JavaScript syntax and whitespace checks; real WebRTC/latency playtesting remains outstanding.
 
+- **Open (from Jonah's PR):** matches can stall when a remote play caller, the PAT chooser or a delay-of-game loop never resolves; he plans a separate PR with time limits.
+
 ## Change log
 
 - 2026-11-26: First playable QB game (stages 1–4: stadium, 22 players, passing, AI, rules). Pushed to GitHub.
@@ -211,9 +213,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-28: Playtest fixes: bolder route lines plus a pre-snap play map, assisted tackling (reach, dive, shed blocks), jump (Space) and dive (C / DIVE), friends' names over their players online, smoother guest camera, and online games keep running when the host's tab is hidden. How to Play updated.
 - 2026-11-28: Security pass on what guests can send (speed hack, fake snaps, bad data, spam; host text sanitized on guests), online chat, defense can move before the snap, name tags for everyone in the game, QB can dive, bolder route lines.
 - 2026-11-28: Route lines fade out close to the camera (no more giant strips under the QB) and are a bit narrower.
-
-- 2026-11-28: Hardened multiplayer kick rules, frozen player/caller ownership, team-specific setup data, room admission/broadcasts, and malformed guest-side envelopes; added local regression tests.
-- 2026-11-28: Enforced host-timed throw charge, pump/jump cooldowns, transport/admission bounds, and roster-change throttling; fixed overlapping-player dive NaNs and large-direction normalization. Expanded regression coverage to 13 tests.
-- 2026-11-28: Typed merge of host game state on guests (no HTML/method injection via snapshots). 14 regression tests.
-- 2026-11-28: Guest-side checks on host play positions (player-card HTML injection), snapshot states, replay camera/votes, banners, events and sim snapshots. 16 regression tests.
-- 2026-11-28: Kept this security PR to security fixes. Match-stall fixes (a time limit for remote play callers, the extra-point choice, endless delay-of-game) are out of scope and go in a separate PR.
+- 2026-11-28: Merged Jonah's PR #1 (multiplayer security hardening): host-timed throw charge, pump/jump cooldowns, legal-kick checks, play/caller ownership frozen during a play, the defense no longer receives the offense's play call, room connection caps and join timeouts, typed host-to-guest data. 15 regression tests (`node --test tests/multiplayer-security.test.cjs`). Reviewed line by line first (nothing suspicious), then tested with three tabs: lobby, chat, kickoff, name tags, hidden play for the defense, jump, pre-snap defensive movement.
