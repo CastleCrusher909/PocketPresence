@@ -228,7 +228,9 @@ export class HUD {
     const badge = document.querySelector('#playercard .pc-badge');
     badge.textContent = label.length > 4 ? label.slice(0, 4) : label;
     badge.classList.toggle('def', side === 'def');
-    document.querySelector('#playercard .pc-name').innerHTML = `YOU <span>${label} #${num}</span>`;
+    const name = document.querySelector('#playercard .pc-name'), span = document.createElement('span');
+    span.textContent = `${label} #${num}`;
+    name.replaceChildren('YOU ', span);
   }
   hidePlaycall() { this.el.playcall.classList.add('hidden'); }
 
