@@ -95,7 +95,7 @@ let rp = null;
 // playKeys: { id: position key } frozen for the current play (changes apply from the next play).
 const mp = {
   role: 'solo', link: null, links: new Map(), myId: 'h', nextId: 2, roster: [], playKeys: {}, callers: {}, lastSeen: {}, away: {}, rate: {},
-  myTeam: 'home', remoteIn: {}, sendT: 0, menuOpen: false, awaitingPAT: null, offSeen: 'home', specInit: false,
+  myTeam: 'home', chargeAt: {}, wantAt: {}, admissionTimers: new Map(), remoteIn: {}, sendT: 0, menuOpen: false, awaitingPAT: null, offSeen: 'home', specInit: false,
 };
 const isMP = () => mp.role !== 'solo';
 // is the local player the QB on this play?
@@ -194,19 +194,23 @@ function humanSides() {
   if (!isMP()) return { [localSide()]: mp.myId };
   const s = {};
   for (const side of ['off', 'def']) {
-    const list = playersOn(side === 'off' ? game.off : game.def);
-    const lead = list.find((p) => p[side] === (side === 'off' ? 'QB' : 'MLB')) || list[0];
+    const frozen = state === 'presnap' || state === 'live';
+    const list = playersOn(side === 'off' ? game.off : game.def).filter((p) => !frozen || mp.playKeys[p.id]);
+    const lead = list.find((p) => (frozen ? mp.playKeys[p.id] : p[side]) === (side === 'off' ? 'QB' : 'MLB')) || list[0];
     if (lead) s[side] = lead.id;
   }
   return s;
 }
 const amCaller = (side) => !!game && humanSides()[side] === mp.myId;
 // the position a player has on this play
-const playKeyOf = (p) => mp.playKeys[p.id] || (p.team === game.off ? p.off : p.def);
+const playKeyOf = (p) => mp.playKeys[p.id];
 // guest -> host, or host -> every guest
 const send = (m) => {
   if (mp.role === 'guest') { if (mp.link) mp.link.send(m); }
-  else if (mp.role === 'host') for (const l of mp.links.values()) l.send(m);
+  else if (mp.role === 'host') {
+    const roomMessage = ['roster', 'chat', 'ping', 'bye'].includes(m.t);
+    for (const p of mp.roster) if (roomMessage || p.ingame) mp.links.get(p.id)?.send(m);
+  }
 };
 const sendTo = (id, m) => { const l = mp.links.get(id); if (l) l.send(m); };
 const myStats = () => (game.statsBy ? game.statsBy[mp.myTeam] : game.stats);
@@ -408,7 +412,16 @@ function applyPossession() {
 // sim.setup + tell the guest which play/spot so it can draw routes and tags.
 function simSetup(opts) {
   sim.setup(opts);
-  if (mp.role === 'host' && game) send({ t: 'setup', play: opts.play.id, bx: opts.bx, losZ: opts.losZ, cov: sim.covInfo.key, g: gameSnap(), presnap: !!opts.presnap, keys: opts.presnap ? mp.playKeys : undefined });
+  if (mp.role === 'host' && game) {
+    // Only teammates receive their playbook choice. Positions remain public for rendering.
+    const n = sim.netState(), g = gameSnap();
+    for (const p of mp.roster) if (p.ingame) sendTo(p.id, {
+      t: 'setup', play: p.team === game.off ? opts.play.id : undefined,
+      cov: p.team === game.def ? sim.covInfo.key : undefined,
+      bx: opts.bx, losZ: opts.losZ, g, n,
+      presnap: !!opts.presnap, keys: opts.presnap ? mp.playKeys : undefined,
+    });
+  }
 }
 function setupDisplayFormation() {
   const yard = game ? game.ballYard : 25;
@@ -499,6 +512,7 @@ function beginPresnap() {
   const sides = humanSides();
   if (isMP()) {
     mp.playKeys = {};
+    mp.chargeAt = {};
     for (const p of mp.roster) if (p.ingame) mp.playKeys[p.id] = p.team === game.off ? p.off : p.def;
     const me = rosterMe();
     if (me) { posPick.off = me.off; posPick.def = me.def; }
@@ -677,8 +691,8 @@ function patChoice() {
   });
 }
 
-function doPunt() { hud.hidePlaycall(); if (mp.role === 'guest') return send({ t: 'kick', what: 'punt' }); showOutcome(game.punt(), 2.4); }
-function doFG() { hud.hidePlaycall(); if (mp.role === 'guest') return send({ t: 'kick', what: 'fg' }); showOutcome(game.kickFieldGoal(), 2.4); }
+function doPunt() { if (game.mode === 'conversion') return; hud.hidePlaycall(); if (mp.role === 'guest') return send({ t: 'kick', what: 'punt' }); showOutcome(game.punt(), 2.4); }
+function doFG() { if (game.mode === 'conversion' || !game.canKickFG()) return; hud.hidePlaycall(); if (mp.role === 'guest') return send({ t: 'kick', what: 'fg' }); showOutcome(game.kickFieldGoal(), 2.4); }
 
 // multiplayer: the other human QB takes over
 function mpSwitch(start, pre = '') {
@@ -706,7 +720,8 @@ function runOppDrive(start, pre = '') {
 }
 
 function scoreHTML() {
-  return `<div class="score"><span class="h">${TEAMS.home.abbr} ${game.score.home}</span><span class="a">${TEAMS.away.abbr} ${game.score.away}</span><span style="background:#232b3a">${game.quarterText()} ${game.clockText()}</span></div>`;
+  const e = escapeHTML;
+  return `<div class="score"><span class="h">${TEAMS.home.abbr} ${e(game.score.home)}</span><span class="a">${TEAMS.away.abbr} ${e(game.score.away)}</span><span style="background:#232b3a">${e(game.quarterText())} ${e(game.clockText())}</span></div>`;
 }
 
 // Handles the end of quarters / half / game before continuing.
@@ -744,7 +759,7 @@ function afterEvent(next) {
 }
 
 function statLine() {
-  const s = myStats();
+  const s = Object.fromEntries(STAT_KEYS.map((k) => [k, Math.round(Number(myStats()[k]) || 0)]));
   const pct = s.att ? Math.round((s.comp / s.att) * 100) : 0;
   return `<div>Passing: <b>${s.comp}/${s.att}</b> (${pct}%), <b>${s.yds}</b> yds, ${s.td} TD, ${s.int} INT</div><div>Rushing: ${s.rushYds} yds · Sacked ${s.sacks}×</div>`;
 }
@@ -851,7 +866,10 @@ input.on('down', (button) => {
     if (button === 0) { if (mp.role === 'guest') send({ t: 'act' }); else sim.humanAct(localKey()); }
     return;
   }
-  if (button === 0 && canThrowLocal()) { charging = true; charge = 0; }
+  if (button === 0 && canThrowLocal()) {
+    charging = true; charge = 0;
+    if (mp.role === 'guest') send({ t: 'charge' });
+  }
   if (button === 2 && (charging || canThrowLocal())) {
     charging = false;
     if (mp.role === 'guest') { send({ t: 'pump' }); viewmodel.set('pump'); } else sim.pumpFake();
@@ -881,10 +899,11 @@ function pause() {
   syncPauseUI();
   const g = game;
   const ms = g && myStats();
+  const e = escapeHTML;
   document.getElementById('pauseScore').innerHTML = g
-    ? `<b>${TEAMS.home.abbr} ${g.score.home} – ${g.score.away} ${TEAMS.away.abbr}</b>` +
-      `${g.quarterText()} qtr ${g.clockText()} · ${g.downText()} at ${g.spotText()}<br>` +
-      `You: ${ms.comp}/${ms.att}, ${ms.yds} yds, ${ms.td} TD, ${ms.int} INT` +
+    ? `<b>${TEAMS.home.abbr} ${e(g.score.home)} – ${e(g.score.away)} ${TEAMS.away.abbr}</b>` +
+      `${e(g.quarterText())} qtr ${e(g.clockText())} · ${e(g.downText())} at ${e(g.spotText())}<br>` +
+      `You: ${e(ms.comp)}/${e(ms.att)}, ${e(ms.yds)} yds, ${e(ms.td)} TD, ${e(ms.int)} INT` +
       (isMP() ? '<br><span style="color:var(--gold)">Online game: play continues while this menu is open.</span>' : '')
     : '';
   document.getElementById('btnRestart').classList.toggle('hidden', isMP());
@@ -1023,7 +1042,7 @@ function update(dt) {
   const ctrl = {};
   if (state !== 'menu' && game) {
     ctrl[localKey()] = qbControl(dt);
-    if (mp.role === 'host') for (const p of mp.roster) if (p.id !== mp.myId && p.ingame) ctrl[playKeyOf(p)] = remoteCtrl(p);
+    if (mp.role === 'host') for (const p of mp.roster) if (p.id !== mp.myId && p.ingame && playKeyOf(p)) ctrl[playKeyOf(p)] = remoteCtrl(p);
   }
   switch (state) {
     case 'playcall':
@@ -1469,7 +1488,7 @@ function cleanInput(m) {
   return { mx, mz, f: clamp(Math.round(finite(m.f)), -1, 1), sprint: m.sprint === true, yaw: finite(m.yaw) % (Math.PI * 2) };
 }
 function hostMsg(m, id) {
-  if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+  if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string' || !mp.links.has(id)) return;
   if (!rateOK(id)) return;
   mp.lastSeen[id] = performance.now();
   if (m.t === 'ping') return;
@@ -1479,23 +1498,28 @@ function hostMsg(m, id) {
   switch (m.t) {
     case 'hello': return addPlayer(id, m);
     case 'chat': return hostChat(id, m.text);
-    case 'want': if (p) wantChange(p, m); return;
+    case 'want':
+      if (p && performance.now() - (mp.wantAt[id] ?? -Infinity) >= 250) {
+        mp.wantAt[id] = performance.now();
+        wantChange(p, m);
+      }
+      return;
     case 'ready':                              // a late joiner jumps into the game in progress
       if (p && game && !p.ingame) { p.ingame = true; sendTo(id, startMsg()); broadcastRoster(); hud.toast(`${p.name} joined the ${TEAMS[p.team].name}`, 1800); requestCalls(); }
       return;
   }
   if (!game || !p || !p.ingame) return;
   const side = p.team === game.off ? 'off' : 'def';
-  const key = mp.playKeys[id] || (side === 'off' ? p.off : p.def);
+  const key = playKeyOf(p);
   const callers = humanSides();
   const offCaller = callers.off === id, defCaller = callers.def === id;
   const isQB = side === 'off' && key === 'QB';
   switch (m.t) {
-    case 'in': mp.remoteIn[id] = cleanInput(m); break;
+    case 'in': if (key) mp.remoteIn[id] = cleanInput(m); break;
     case 'pick':                               // offensive call (from the offense's play caller)
       if (state === 'playcall' && offCaller && !call.off) {
         const pl = PLAYS.find((x) => x.id === m.id);
-        if (pl) { call.off = { play: pl, pos: p.off }; checkCalls(); }
+        if (pl && !(game.mode === 'conversion' && pl.cat === 'st')) { call.off = { play: pl, pos: p.off }; checkCalls(); }
       }
       break;
     case 'dpick':                              // defensive call
@@ -1504,20 +1528,42 @@ function hostMsg(m, id) {
     case 'kick': if (offCaller && state === 'playcall' && !call.off && (m.what === 'punt' || m.what === 'fg')) (m.what === 'punt' ? doPunt : doFG)(); break;
     case 'snap': if (offCaller && state === 'presnap') doSnapNow(); break;
     case 'audible': if (offCaller && state === 'presnap') toPlaycall(true); break;
+    case 'charge':
+      if (isQB && state === 'live' && sim.canThrow() && mp.chargeAt[id] === undefined) mp.chargeAt[id] = performance.now();
+      break;
     case 'throw':
-      if (isQB && sim.canThrow() && Array.isArray(m.dir) && m.dir.length === 3 && m.dir.every((v) => typeof v === 'number' && isFinite(v)) && Math.hypot(...m.dir) > 0.1) {
-        const d = new THREE.Vector3(m.dir[0], m.dir[1], m.dir[2]).normalize();
+      if (isQB && state === 'live' && sim.canThrow() && mp.chargeAt[id] !== undefined && Array.isArray(m.dir) && m.dir.length === 3 && m.dir.every((v) => typeof v === 'number' && isFinite(v)) && Math.hypot(...m.dir) > 0.1) {
+        // Scale before normalization so very large finite components cannot overflow.
+        const scale = Math.max(...m.dir.map(Math.abs));
+        const d = new THREE.Vector3(...m.dir.map((v) => v / scale)).normalize();
         const from = new THREE.Vector3(sim.qb.x, 1.93, sim.qb.z).addScaledVector(d, 0.5);
-        sim.throwBall(from, d, clamp(finite(m.power, 0.5), 0, 1));
+        const maxPower = clamp((performance.now() - mp.chargeAt[id]) / 1200, 0, 1);
+        delete mp.chargeAt[id];
+        sim.throwBall(from, d, clamp(finite(m.power, 0.5), 0, maxPower));
       }
       break;
-    case 'pump': if (isQB && state === 'live') sim.pumpFake(); break;
-    case 'act': if (state === 'live') sim.humanAct(key); break;
+    case 'pump': if (isQB && state === 'live') { delete mp.chargeAt[id]; sim.pumpFake(); } break;
+    case 'act': if (key && state === 'live') sim.humanAct(key); break;
     case 'vis': mp.away[id] = !!m.h; if (state === 'replay') voteSkip(null); break;
-    case 'move': if (state === 'live' && (m.kind === 'jump' || m.kind === 'dive')) sim.humanMove(key, m.kind); break;
+    case 'move': if (key && state === 'live' && (m.kind === 'jump' || m.kind === 'dive')) sim.humanMove(key, m.kind); break;
     case 'patChoice': if (mp.awaitingPAT === id) { mp.awaitingPAT = null; (m.v === 'two' ? goForTwo : kickXP)(); } break;
     case 'skipReplay': if (state === 'replay') voteSkip(id); break;
   }
+}
+
+// Bound the application handshake independently of heartbeat traffic.
+function acceptGuestLink(link) {
+  const id = `p${mp.nextId++}`;
+  mp.links.set(id, link);
+  // A ping cannot extend the deadline to introduce and admit this connection.
+  mp.admissionTimers.set(id, setTimeout(() => {
+    removePlayer(id);
+    link.close();
+  }, 10000));
+  link.onMessage((m) => hostMsg(m, id));
+  link.onClose(() => removePlayer(id));
+  mp.lastSeen[id] = performance.now();
+  link.send({ t: 'welcome', id });
 }
 
 // ---- room management (host)
@@ -1532,11 +1578,19 @@ function addPlayer(id, m) {
   const count = (t) => mp.roster.filter((p) => p.team === t).length;
   let team = count('away') <= count('home') ? 'away' : 'home';
   if (count(team) >= MAX_PER_TEAM) team = team === 'home' ? 'away' : 'home';
-  if (count(team) >= MAX_PER_TEAM) { sendTo(id, { t: 'full' }); return; }
+  if (count(team) >= MAX_PER_TEAM) {
+    const link = mp.links.get(id);
+    sendTo(id, { t: 'full' });
+    removePlayer(id);                      // revoke access before closing the transport
+    link?.close();
+    return;
+  }
   const p = { id, name: cleanName(m.name, `Player ${mp.roster.length + 1}`), team, off: null, def: null, ingame: false };
   p.off = OFF_POSITIONS.some((x) => x[0] === m.off) && posFree(team, 'off', m.off, id) ? m.off : firstFree(team, 'off', id);
   p.def = DEF_POSITIONS.some((x) => x[0] === m.def) && posFree(team, 'def', m.def, id) ? m.def : firstFree(team, 'def', id);
   mp.roster.push(p);
+  clearTimeout(mp.admissionTimers.get(id));
+  mp.admissionTimers.delete(id);
   broadcastRoster();
   if (game) hud.toast(`${p.name} is in the lobby`, 1600);
 }
@@ -1558,7 +1612,14 @@ function wantChange(p, m) {
 function removePlayer(id) {
   const p = mp.roster.find((x) => x.id === id);
   mp.links.delete(id);
+  clearTimeout(mp.admissionTimers.get(id));
+  mp.admissionTimers.delete(id);
+  delete mp.chargeAt[id];
+  delete mp.wantAt[id];
   delete mp.remoteIn[id];
+  delete mp.lastSeen[id];
+  delete mp.rate[id];
+  delete mp.away[id];
   if (!p) return;
   mp.roster = mp.roster.filter((x) => x.id !== id);
   broadcastRoster();
@@ -1586,14 +1647,38 @@ function makeGuestGame() {
     fieldGoalDistance() { return this.s.fgd; }, fgChance() { return this.s.fgc; }, canKickFG() { return this.s.cfg; },
   };
 }
+// guest: copy only known game fields from the host, each forced to its type, so a bad or
+// malicious host can't put HTML in the score dialogs or overwrite the stand-in's methods.
+const STAT_KEYS = ['att', 'comp', 'yds', 'td', 'int', 'sacks', 'rushYds'];
+const snapNum = (v, d) => (typeof v === 'number' && isFinite(v) ? Math.max(-1e6, Math.min(1e6, v)) : d);
+const snapText = (v, d) => (typeof v === 'string' ? v.slice(0, 40) : d);
+function applyGameSnap(g) {
+  if (!game || !g || typeof g !== 'object' || Array.isArray(g)) return;
+  for (const k of ['down', 'playClock', 'quarter', 'losZ', 'fdZ', 'ballX']) game[k] = snapNum(g[k], game[k]);
+  if (g.off === 'home' || g.off === 'away') game.off = g.off;
+  if (['normal', 'conversion'].includes(g.mode)) game.mode = g.mode;
+  if (typeof g.over === 'boolean') game.over = g.over;
+  if (g.score && typeof g.score === 'object') for (const t of ['home', 'away']) game.score[t] = Math.round(snapNum(g.score[t], game.score[t]));
+  if (g.statsBy && typeof g.statsBy === 'object') for (const t of ['home', 'away']) {
+    const src = g.statsBy[t];
+    if (src && typeof src === 'object') for (const k of STAT_KEYS) game.statsBy[t][k] = Math.round(snapNum(src[k], game.statsBy[t][k]));
+  }
+  if (g.s && typeof g.s === 'object') {
+    const s = game.s;
+    for (const k of ['qt', 'ct', 'dt', 'sp']) s[k] = snapText(g.s[k], s[k]);
+    s.fgd = snapNum(g.s.fgd, s.fgd); s.fgc = snapNum(g.s.fgc, s.fgc); s.cfg = !!g.s.cfg;
+  }
+}
+const GUEST_STATES = ['modal', 'playcall', 'presnap', 'live', 'result', 'replay'];   // states a host snapshot may put a guest in
 function guestMsg(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return;
   mp.lastSeen.host = performance.now();
   if (m.t === 'ping') return;
   if (m.t === 'bye') { mpLost(); return; }
   // until we're in the game, only room messages matter (not the plays of a game under way)
   if (!game && !['welcome', 'full', 'roster', 'start', 'chat'].includes(m.t)) return;
   // messages that change possession carry the game state, so act on it before the next snapshot
-  if (m.g && game) { Object.assign(game, m.g); if (game.off !== mp.offSeen) applyPossession(); }
+  if (m.g && game) { applyGameSnap(m.g); if (game.off !== mp.offSeen) applyPossession(); }
   switch (m.t) {
     case 'welcome':                            // the host gave us an id: introduce ourselves
       mp.myId = m.id;
@@ -1605,7 +1690,7 @@ function guestMsg(m) {
       break;
     case 'roster':
       if (!Array.isArray(m.roster)) return;
-      mp.roster = m.roster.slice(0, MAX_PER_TEAM * 2).map((p) => ({
+      mp.roster = m.roster.slice(0, MAX_PER_TEAM * 2).filter((p) => p && typeof p === 'object' && !Array.isArray(p)).map((p) => ({
         id: String(p.id).slice(0, 8), name: cleanName(p.name, 'Player'), team: p.team === 'away' ? 'away' : 'home',
         off: OFF_POSITIONS.some((x) => x[0] === p.off) ? p.off : null, def: DEF_POSITIONS.some((x) => x[0] === p.def) ? p.def : null, ingame: !!p.ingame,
       }));
@@ -1618,7 +1703,7 @@ function guestMsg(m) {
     case 'start':
       settings.quarterMinutes = m.quarterMinutes;
       game = makeGuestGame();
-      if (m.g) Object.assign(game, m.g);
+      applyGameSnap(m.g);
       pcCat = 1; pcSub = [0, 0, 0, 0];
       menu.classList.add('hidden');
       document.getElementById('mpPanel').classList.add('hidden');
@@ -1632,25 +1717,33 @@ function guestMsg(m) {
       break;
     case 's':
       if (!game) return;
-      Object.assign(game, m.g);
+      applyGameSnap(m.g);
       sim.applyNet(m.n);
-      mp.replayCam = m.cam || null;
-      mp.replayVotes = m.rv || [];
+      mp.replayCam = Array.isArray(m.cam) && m.cam.length === 6 && m.cam.every((v) => typeof v === 'number' && isFinite(v)) ? m.cam : null;
+      mp.replayVotes = Array.isArray(m.rv) ? m.rv.slice(0, MAX_PER_TEAM * 2).map(String) : [];
       if (m.st !== 'replay') mp.mySkip = false;
       sim.fpKey = m.st === 'replay' ? null : localKey();   // replays show your own player too
       if (game.off !== mp.offSeen) applyPossession();
-      state = m.st;
+      if (GUEST_STATES.includes(m.st)) state = m.st;
       if (state !== 'live') charging = false;
       break;
     case 'setup': {
-      const play = PLAYS.find((p) => p.id === m.play);
-      if (!play || !game) return;
-      sim.setup({ play, bx: m.bx, losZ: m.losZ, coverage: m.cov });
+      if (!game) return;
+      // Defense draws public positions from snapshots, without the offensive play or routes.
+      const play = localSide() === 'off' ? PLAYS.find((p) => p.id === m.play) : { ...PLAYS[0], routes: {} };
+      if (!play) return;
+      sim.setup({ play, bx: m.bx, losZ: m.losZ, coverage: m.cov || 'cover1' });
+      if (m.n) {
+        for (const p of sim.all) p.netInit = false;
+        sim.applyNet(m.n);
+      }
       lastPlay = play;
-      if (m.keys) {                            // this play's positions
-        mp.playKeys = m.keys;
-        const k = m.keys[mp.myId];
-        if (k) posPick[localSide()] = k;
+      if (m.keys && typeof m.keys === 'object' && !Array.isArray(m.keys)) {   // this play's positions
+        // keep only real positions: these become your player card label and first-person player
+        const ok = new Set([...OFF_POSITIONS, ...DEF_POSITIONS].map((x) => x[0]));
+        mp.playKeys = Object.fromEntries(Object.entries(m.keys).slice(0, MAX_PER_TEAM * 2).filter(([, k]) => ok.has(k)));
+        const k = mp.playKeys[mp.myId], mine = localSide() === 'off' ? OFF_POSITIONS : DEF_POSITIONS;
+        if (k && mine.some((x) => x[0] === k)) posPick[localSide()] = k;
       }
       markers.setLOS(m.losZ);
       markers.setFirstDown(game.fdZ);
@@ -1666,8 +1759,13 @@ function guestMsg(m) {
       qbTackled = false; fallT = 0;
       openLocalCall(m.side, m.audible);
       break;
-    case 'out': outcomeVisuals(m.out, m.delay); break;
-    case 'ev': onSimEvent(m.e); break;
+    case 'out': {
+      const o = m.out && typeof m.out === 'object' ? m.out : {}, txt = (v) => (typeof v === 'string' ? v.slice(0, 120) : '');
+      if (!txt(o.headline)) return;
+      outcomeVisuals({ headline: txt(o.headline), sub: txt(o.sub), note: txt(o.note), big: !!o.big, sound: txt(o.sound) }, Math.max(0, Math.min(10, finite(m.delay, 2))));
+      break;
+    }
+    case 'ev': if (m.e && typeof m.e === 'object' && typeof m.e.type === 'string') onSimEvent({ type: m.e.type, who: typeof m.e.who === 'string' ? m.e.who : undefined }); break;
     case 'modal':
       hud.modal({ kicker: String(m.kicker || ''), title: String(m.title || ''), body: safeHTML(m.body) + '<div style="margin-top:10px;color:var(--text-3)">The host continues.</div>', actions: [] });
       break;
@@ -1707,6 +1805,9 @@ function guestUpdate(dt) {
 
 let mpRoom = null;
 function mpLeave() {
+  for (const timer of mp.admissionTimers.values()) clearTimeout(timer);
+  mp.admissionTimers.clear();
+  mp.chargeAt = {}; mp.wantAt = {};
   if (mp.link) mp.link.close();
   for (const l of mp.links.values()) l.close();
   if (mpRoom) mpRoom.cancel();
@@ -1836,14 +1937,7 @@ document.getElementById('btnHost').addEventListener('click', async () => {
     mpRoom = await hostRoom();
     mp.role = 'host'; mp.myId = 'h'; mp.code = mpRoom.code; mp.myTeam = 'home';
     mp.roster = [{ id: 'h', name: cleanName(mp.myName, 'Player 1'), team: 'home', off: posPick.off, def: posPick.def, ingame: false }];
-    mpRoom.onGuest((link) => {
-      const id = `p${mp.nextId++}`;
-      mp.links.set(id, link);
-      link.onMessage((m) => hostMsg(m, id));
-      link.onClose(() => removePlayer(id));
-      mp.lastSeen[id] = performance.now();
-      link.send({ t: 'welcome', id });
-    });
+    mpRoom.onGuest(acceptGuestLink);
     setMpStatus('mpHostStatus', '');
     onRosterChange();
   } catch (e) {

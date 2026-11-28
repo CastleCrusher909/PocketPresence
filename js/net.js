@@ -51,14 +51,32 @@ export async function hostRoom() {
     });
     if (!ok) { peer.destroy(); continue; }
     peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
-    const fns = [], early = [];
+    const fns = [], early = [], connections = new Set();
     peer.on('connection', (conn) => {
-      conn.on('open', () => { const l = new Link(peer, conn); if (fns.length) fns.forEach((f) => f(l)); else early.push(l); });
+      // Bound pending transports too, before the application's hello/roster checks.
+      if (connections.size >= 24) { conn.close(); return; }
+      connections.add(conn);
+      let link;
+      const release = () => {
+        clearTimeout(timer);
+        connections.delete(conn);
+        const i = early.indexOf(link);
+        if (i !== -1) early.splice(i, 1);
+      };
+      const timer = setTimeout(() => { release(); conn.close(); }, 10000);
+      conn.on('close', release);
+      conn.on('error', () => { release(); conn.close(); });
+      conn.on('open', () => {
+        if (!connections.has(conn)) { conn.close(); return; }
+        clearTimeout(timer);
+        link = new Link(peer, conn);
+        if (fns.length) fns.forEach((f) => f(link)); else early.push(link);
+      });
     });
     return {
       code,
       onGuest: (fn) => { fns.push(fn); early.splice(0).forEach((l) => fn(l)); },
-      cancel: () => { try { peer.destroy(); } catch (e) { /* ignore */ } },
+      cancel: () => { for (const conn of connections) conn.close(); try { peer.destroy(); } catch (e) { /* ignore */ } },
     };
   }
   throw new Error('Could not get a room code. Try again.');

@@ -99,6 +99,7 @@ export class PlaySim {
     this.turnover = false;
     this.qbRunner = false;
     this.pumpUntil = -1;
+    this.pumpReadyAt = 0;
     this.paUntil = -1;
     this.handedOff = false;
     this.autoEnd = null;
@@ -118,7 +119,7 @@ export class PlaySim {
         settled: false, attempted: false, attack: false, breakAt: Infinity, assign: null, tackleCd: 0, diveUntil: 0, diveCd: 0, y: 0, vy: 0, diveEnd: 0, diveLanded: true, downUntil: 0,
         noEngage: {}, rushSide: 0, blockTarget: null, settleX: 0, reactAt: 0, jam: 0,
         rushing: false, decided: false, celebrate: false, faceLock: false, reach: false, isBlocker: false, cut: false, holeX: null, holeT: -1,
-        goUpUntil: 0, swimCd: 0, humanPush: false, humanBack: false,
+        goUpUntil: 0, jumpReadyAt: 0, swimCd: 0, humanPush: false, humanBack: false,
       });
       p.anim.pose = spot.stance || 'idle';
       p.anim.t = 0;
@@ -353,7 +354,8 @@ export class PlaySim {
   }
 
   pumpFake() {
-    if (!this.canThrow()) return;
+    if (!this.canThrow() || this.t < this.pumpReadyAt) return;
+    this.pumpReadyAt = this.t + 1.2;
     this.pumpUntil = this.t + 0.7;
     this.emit({ type: 'pump' });
   }
@@ -593,7 +595,7 @@ export class PlaySim {
     const c = this.carrier;
     if (c && c.team !== p.team && this.ball.state === 'held' && !p.down && this.t >= (p.diveCd || 0)) {
       const dx = c.x + c.vx * 0.15 - p.x, dz = c.z + c.vz * 0.15 - p.z, d = Math.hypot(dx, dz);
-      if (d < 3.6) {
+      if (d > 0.001 && d < 3.6) {
         p.diveCd = this.t + 0.9;
         p.diveUntil = this.t + 0.45;
         p.vx = dx / d * 9.5; p.vz = dz / d * 9.5;
@@ -610,8 +612,9 @@ export class PlaySim {
     const p = this.by[key];
     if (!p || this.phase !== 'live' || p.down || p.engaged || this.t < p.diveEnd) return;
     if (kind === 'jump') {
-      p.goUpUntil = this.t + 0.75;               // reach for the ball while in the air
-      if (p.y > 0.01) return;
+      if (p.y > 0.01 || this.t < p.jumpReadyAt) return;
+      p.jumpReadyAt = this.t + 1;
+      p.goUpUntil = this.t + 0.75;               // one reach window per accepted jump
       p.vy = 4.4; p.y = 0.001;
       this.emit({ type: 'jump', who: key });
       return;
@@ -1466,6 +1469,13 @@ export class PlaySim {
 
   // Guest side: take the host's snapshot as the target state.
   applyNet(n) {
+    // the host's snapshot: drop malformed ones, force every number finite so nothing turns NaN
+    if (!n || typeof n !== 'object' || !Array.isArray(n.P) || n.P.length < this.all.length * 7) return;
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? Math.max(-1e4, Math.min(1e4, v)) : 0);
+    n = { ...n, P: n.P.slice(0, this.all.length * 7).map(num),
+      B: Array.isArray(n.B) && n.B.length >= 8 ? n.B.slice(0, 8).map(num) : [0, 0, 0, 0, 0, 0, 1, 0],
+      ti: Array.isArray(n.ti) && n.ti.length === 2 ? n.ti.map(num) : null,
+      Y: Array.isArray(n.Y) ? n.Y.slice(0, this.all.length * 2).map(num) : [] };
     this.net = n;
     this.netAt = performance.now();
     this.phase = n.ph;

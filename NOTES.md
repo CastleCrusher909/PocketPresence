@@ -164,6 +164,21 @@ Tokens live at the top of `css/style.css`. Rules:
 - Player-model art pass (currently clean but blocky).
 - James has played it with a real mouse (Chrome, 2026-11-26) and the UI is approved. Still to tune from real play: aim sensitivity, pass-rush speed.
 
+## Multiplayer trust-boundary hardening (2026-11-28)
+
+- Host kick handlers reject punts/field goals during conversions and field goals outside the UI's range. Guest special-teams play picks are also rejected during conversions.
+- Active player keys and caller selection stay frozen during pre-snap/live play. Late joiners have no input/action authority until the next setup; roster position changes cannot take over another player's active slot.
+- Setup is sent per in-game recipient: offense receives its play ID, defense its coverage. Public position snapshots initialize guest rendering without revealing the opponent's playbook choice. Defense uses a neutral route-free play locally; offense uses a placeholder coverage. Visible formations and player movement can still reveal strategy naturally.
+- Broadcasts require roster admission; game broadcasts also require in-game membership. Full-room rejection removes and closes the connection, and disconnected IDs cannot send more messages. Lobby members still receive roster/chat/heartbeat traffic.
+- Guest handlers reject malformed envelopes and skip null/array roster entries. This is targeted hardening, not complete validation of every host snapshot. A dishonest host still controls the simulation; preventing that requires a trusted server.
+- Guests send `charge` on throw-button press. The host caps requested throw power by its own elapsed charge time (1.2 s to full), consumes the charge on a throw, cancels it on a pump, and clears it on setup/disconnect. The host cannot verify physical mouse input; this enforces timing, not protection against input automation. Normalize large finite directions after scaling to avoid overflow.
+- Simulation cooldowns: pump effects last 0.7 s with a 1.2 s cooldown; jump reach lasts 0.75 s with a 1 s cooldown and cannot be refreshed while airborne. These rules apply to host/solo players too. Exactly overlapping carrier/defender positions no longer divide by zero during an assisted dive.
+- Transport connections (including unopened ones) are capped at 24, allowing the 19 remote roster slots plus a small pending budget. Opening and introduction each have a 10 s deadline; pings cannot extend admission. Closing/error/timeout releases transport capacity. This bounds application-tracked connections, not PeerJS signaling work, payload sizes, or distributed denial of service. A room code still permits multiple clients from one person; admission approval/authentication is a separate design change.
+- Roster change requests have a separate 250 ms throttle so ordinary-input message budgets cannot drive roster/UI broadcasts at 80 Hz.
+- Guests no longer `Object.assign` host game state. `applyGameSnap` copies only known fields, each forced to its type (numbers clamped, short strings, `off`/`mode` from fixed lists), so a bad or malicious host can't put HTML into the score/stat dialogs or overwrite the stand-in game's methods. `scoreHTML`, `statLine` and the pause scoreline also escape what they print, in case of a slip.
+- Other host-to-guest checks: the presnap `setup` keeps only real position keys in `m.keys` (your own must be a position on your current side). Before this, a bad key became your player-card label, written as HTML, and the card now uses `textContent` too. Snapshots may only set the play states in `GUEST_STATES` (not `menu`/`paused`). Replay camera and votes, `out` banners and `ev` events are type-checked. `sim.applyNet` drops a snapshot without a full position array and forces every number finite, so a bad host can't NaN the guest's scene.
+- Regression tests: `node --test tests/multiplayer-security.test.cjs` (Node 18+). Executes production handler source in a VM with transport/rendering stubs; covers rejection and legitimate paths. Does not substitute for a real multi-browser WebRTC playtest. Host and guests should all reload the updated client together (setup payload and charge protocol changed). Current coverage: 15 passing tests, plus JavaScript syntax and whitespace checks; real WebRTC/latency playtesting remains outstanding.
+
 ## Change log
 
 - 2026-11-26: First playable QB game (stages 1–4: stadium, 22 players, passing, AI, rules). Pushed to GitHub.
@@ -196,3 +211,9 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-28: Playtest fixes: bolder route lines plus a pre-snap play map, assisted tackling (reach, dive, shed blocks), jump (Space) and dive (C / DIVE), friends' names over their players online, smoother guest camera, and online games keep running when the host's tab is hidden. How to Play updated.
 - 2026-11-28: Security pass on what guests can send (speed hack, fake snaps, bad data, spam; host text sanitized on guests), online chat, defense can move before the snap, name tags for everyone in the game, QB can dive, bolder route lines.
 - 2026-11-28: Route lines fade out close to the camera (no more giant strips under the QB) and are a bit narrower.
+
+- 2026-11-28: Hardened multiplayer kick rules, frozen player/caller ownership, team-specific setup data, room admission/broadcasts, and malformed guest-side envelopes; added local regression tests.
+- 2026-11-28: Enforced host-timed throw charge, pump/jump cooldowns, transport/admission bounds, and roster-change throttling; fixed overlapping-player dive NaNs and large-direction normalization. Expanded regression coverage to 13 tests.
+- 2026-11-28: Typed merge of host game state on guests (no HTML/method injection via snapshots). 14 regression tests.
+- 2026-11-28: Guest-side checks on host play positions (player-card HTML injection), snapshot states, replay camera/votes, banners, events and sim snapshots. 16 regression tests.
+- 2026-11-28: Kept this security PR to security fixes. Match-stall fixes (a time limit for remote play callers, the extra-point choice, endless delay-of-game) are out of scope and go in a separate PR.
