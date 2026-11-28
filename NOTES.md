@@ -87,7 +87,7 @@ Replaces "one host vs one guest" (the QB vs QB section above still describes the
 - **Defense can move before the snap** (James): human defenders walk at half speed, can't enter the neutral zone (z0 − 0.7) and are pushed out of other players. A NaN position showed up once in testing and couldn't be reproduced, so pre-snap movement falls back to the last good spot if a position goes bad.
 - **Name tags** now come from the roster (every in-game player on both teams), not just this play's position list.
 - **Jump/dive** didn't work for James: he probably hadn't refreshed, or he was the QB (diving in the pocket was blocked). The QB can now dive any time after the snap.
-- **Route lines** 0.72 yd wide (yours 0.95, in white), with a slow pulse; play map 290 px wide.
+- **Route lines** 0.6 yd wide (yours 0.8, in white), with a slow pulse; play map 290 px wide. Because they draw over everything, lines starting near you (RB, TE flat routes) became huge strips with dark edges right under the camera (James's screenshot). Now each pixel fades by distance from the camera (`fadeNear` shader patch: gone inside ~4.5 yd, full by ~9.5 yd) and the dark halo is lighter (0.4). Tried a 5.5→13 yd fade first: too much, the slant across the middle nearly vanished.
 
 ## Playtest fixes: Lucas, Vik and Jonha (2026-11-28)
 
@@ -195,3 +195,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-28: Menu controls guide moved into a thin bar along the bottom edge; hidden on touch screens.
 - 2026-11-28: Playtest fixes: bolder route lines plus a pre-snap play map, assisted tackling (reach, dive, shed blocks), jump (Space) and dive (C / DIVE), friends' names over their players online, smoother guest camera, and online games keep running when the host's tab is hidden. How to Play updated.
 - 2026-11-28: Security pass on what guests can send (speed hack, fake snaps, bad data, spam; host text sanitized on guests), online chat, defense can move before the snap, name tags for everyone in the game, QB can dive, bolder route lines.
+- 2026-11-28: Route lines fade out close to the camera (no more giant strips under the QB) and are a bit narrower.

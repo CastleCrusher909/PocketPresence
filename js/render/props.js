@@ -160,11 +160,22 @@ export class Markers {
     this.routes = new THREE.Group();
     this.routes.renderOrder = 3;           // drawn over the players so linemen don't hide them
     scene.add(this.routes);
+    // Route lines are drawn over everything, so a line passing right under your eyes (the back's or
+    // tight end's) used to turn into a huge strip across the screen. Fade each pixel by its distance
+    // from the camera: gone within ~4.5 yd, full strength by ~9.5 yd.
+    const fadeNear = (mat) => {
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = 'varying float vFadeD;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vFadeD = -mvPosition.z;');
+        sh.fragmentShader = 'varying float vFadeD;\n' + sh.fragmentShader.replace(/}\s*$/, '  gl_FragColor.a *= smoothstep(4.5, 9.5, vFadeD);\n}');
+      };
+      return mat;
+    };
     this.youMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 1, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
-    this.routeHalo = new THREE.MeshBasicMaterial({ color: '#05080f', transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+    this.routeHalo = new THREE.MeshBasicMaterial({ color: '#05080f', transparent: true, opacity: 0.4, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     this.routeMat = new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.92, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     this.blockMat = new THREE.MeshBasicMaterial({ color: '#4aa3ff', transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     this.hotMat = new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.92, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+    for (const m of [this.routeMat, this.blockMat, this.hotMat, this.youMat, this.routeHalo]) fadeNear(m);
 
     // landing marker: dark halo for contrast on turf, solid ring, tinted fill, tick marks,
     // a pulse, and a short beacon showing where the ball reaches catch height
@@ -259,7 +270,7 @@ export class Markers {
     this.clearRoutes();
     for (const r of routes) {
       const pos = [], halo = [];
-      const y = 0.03, mine = r.key === you, W = mine ? 0.95 : 0.72;
+      const y = 0.03, mine = r.key === you, W = mine ? 0.8 : 0.6;
       if (r.kind === 'block') {
         const [x0, z0] = r.points[0], [x1, z1] = r.points[1];
         pos.push(...ribbon([[x0, z0], [x1, z1]], W * 0.8, y));
@@ -291,7 +302,7 @@ export class Markers {
   }
   setRoutesOpacity(o) {
     const pulse = 0.82 + 0.18 * Math.sin(performance.now() / 260);   // a slow throb so the lines catch your eye
-    this.routeMat.opacity = pulse * o; this.blockMat.opacity = 0.9 * pulse * o; this.hotMat.opacity = pulse * o; this.youMat.opacity = o; this.routeHalo.opacity = 0.6 * o;
+    this.routeMat.opacity = pulse * o; this.blockMat.opacity = 0.9 * pulse * o; this.hotMat.opacity = pulse * o; this.youMat.opacity = o; this.routeHalo.opacity = 0.4 * o;
     this.routes.visible = o > 0.01;
   }
   // Fade the chevron out when it sits near the crosshair (screen center) so it never covers your aim.
