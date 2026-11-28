@@ -268,10 +268,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .matchup .away { background: var(--away); box-shadow: inset 0 -3px 0 rgba(255,255,255,.85); }
 .matchup em { display: grid; place-items: center; width: 38px; background: var(--bg-0); color: var(--text-3); font: 800 12px/1 var(--display); font-style: normal; letter-spacing: .08em; }
 /* ---------- start menu: title + mode buttons on the left, lineup / friends card on the right ---------- */
-.menu-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); grid-template-areas: "left card" "keys keys"; column-gap: 48px; align-items: center; text-align: left; }
+.menu-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); grid-template-areas: "left card"; column-gap: 48px; align-items: center; text-align: left; }
 .menu-left { grid-area: left; display: flex; flex-direction: column; align-items: flex-start; }
 .menu-card { grid-area: card; }
-.menu-keys { grid-area: keys; }
 #menu .menu-left h1 { white-space: normal; font-size: clamp(56px, 8vw, 112px); line-height: .86; margin: 14px 0 20px; }
 #menu .menu-left h1 span { display: block; }
 .menu-left .matchup { width: 100%; max-width: 460px; margin-bottom: 24px; }
@@ -318,17 +317,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .menu-card .lb-you { grid-template-columns: 1fr 1fr; }
 /* narrow screens: stack the card under the title */
 @media (max-width: 700px) {
-  .menu-inner { grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "card" "keys"; row-gap: 20px; }
+  .menu-inner { grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "card"; row-gap: 20px; }
   #menu .menu-left h1 span { display: inline; }
   .menu-modes .btn { height: 46px; font-size: 19px; }
 }
 @media (max-width: 560px) { .def-choice { grid-template-columns: 1fr; } .mc-foot { flex-wrap: wrap; } .mc-foot .btn { width: 100%; } }
 /* compact controls guide */
-.menu-keys { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 26px 0 0; padding: 0; }
-.menu-keys li { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; background: rgba(10,17,30,.72); border-radius: var(--r); font: 600 13px/1 var(--body); color: var(--text-2); }
+/* controls guide: a thin broadcast-style bar along the bottom edge (keyboard only) */
+#menu { padding-bottom: 64px; }
+.menu-keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; margin: 0; padding: 10px 90px; background: rgba(5,8,14,.8); border-top: 1px solid var(--line); }
+.menu-keys li { display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1 var(--body); color: var(--text-2); }
+body.touch .menu-keys { display: none; }
+body.touch #menu { padding-bottom: 32px; }
 .menu-keys kbd { min-width: 0; height: 24px; padding: 0 8px; gap: 5px; display: inline-flex; align-items: center; background: rgba(255,255,255,.1); color: var(--text); border: 1px solid var(--line-2); font-size: 12px; letter-spacing: .08em; }
 .menu-keys kbd svg { display: block; }
-.menu-legal { position: absolute; right: 16px; bottom: 12px; font: 600 12px/1 var(--body); color: var(--text-2); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
+.menu-legal { position: fixed; z-index: 2; right: 16px; bottom: 14px; font: 600 12px/1 var(--body); color: var(--text-2); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
 .menu-legal:hover { color: var(--gold); text-decoration-color: var(--gold); }
 /* ---------- sliders + switches (shared) ---------- */
 .slider, .opts input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; }

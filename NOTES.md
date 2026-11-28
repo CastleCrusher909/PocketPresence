@@ -76,6 +76,7 @@ Replaces "one host vs one guest" (the QB vs QB section above still describes the
 - **Defense is a deliberate choice.** PLAY DEFENSE (then pick a defensive position) or OFFENSE ONLY (drives simulated). Neither is selected when the page loads. KICK OFF stays greyed out with a hint, and clicking it shakes the choice instead of starting. The choice is remembered when you quit back to the menu, but not across page loads. The gate is on the KICK OFF button, not in `startGame()`, so restart and the `__qb.start` hook still work.
 - The chips and segmented buttons drive the original hidden selects (`optPosOff`, `optPosDef`, `optDrives`, `optQuarter`, `optDiff`), so `startGame` and the pause menu didn't change. Call `syncMenu()` after changing a select in code.
 - Mouse sensitivity left the menu (the pause menu has it). `optSens` is now a hidden input that keeps the value.
+- The controls guide (WASD, Shift…) is a thin bar fixed to the bottom edge, matching the broadcast look. James picked this over tucking it under the buttons or removing it. It's hidden on touch screens and on short screens.
 - Phones: stays two columns down to 700 px wide, then stacks. On short screens the menu scrolls slightly once the defense positions show.
 - Options James saw: three flat mockups (A two sides, B step by step with a mini-field position picker, C broadcast lineup). He picked C. Then four versions over the live stadium (lineup card, sidebar, lower third, team cards). He picked the lineup card and added the Solo / Friends split. "Play a friend" became "Play friends".
 
@@ -173,3 +174,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-28: Removed the constant stadium crowd hiss (sounded like a fan). Event roars and other sounds kept.
 - 2026-11-28: Removed all crowd noise. Added music (4 synthesized tracks in rotation, quieter during plays), 4 big-play stingers in place of the roar, and separate Music / Sound effects toggles (corner buttons, M / N, pause menu, remembered).
 - 2026-11-28: Main menu redesign: title and PLAY SOLO / PLAY FRIENDS / HOW TO PLAY on the left; picking a mode opens the lineup card or the host / join card on the right. Defense must be chosen (Play defense or Offense only) before Kick off. Position chips and tap buttons replace the dropdowns; sensitivity is only in the pause menu. How to Play and README updated.
+- 2026-11-28: Menu controls guide moved into a thin bar along the bottom edge; hidden on touch screens.
