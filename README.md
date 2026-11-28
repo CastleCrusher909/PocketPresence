@@ -14,11 +14,11 @@ Then open http://localhost:8137 (needs internet the first time for Three.js from
 
 ## Positions
 
-Pick your offense and defense positions on the start menu (change them any time in the pause menu). On offense: QB, RB, receivers or any offensive lineman (a computer QB runs the play if you're not him, and looks for you first). On defense you call the coverage and play your chosen spot. In single player, each time the other team gets the ball you choose to play their drive on defense or simulate it.
+Click **PLAY SOLO** and pick your offense position on the start menu, plus whether you play defense (and where) or let their drives be simulated (change them any time in the pause menu). On offense: QB, RB, receivers or any offensive lineman (a computer QB runs the play if you're not him, and looks for you first). On defense you call the coverage and play your chosen spot. In single player, each time the other team gets the ball you choose to play their drive on defense or simulate it.
 
-## Play a friend
+## Play friends
 
-Click **PLAY A FRIEND** on the menu. One player clicks **CREATE GAME** and shares the 4-letter code; the other types it into **JOIN**. Both need internet (the connection is peer-to-peer, set up through PeerJS's free service). The host plays the Harbor Hawks and the guest the Prairie Blaze. Every play, whoever has the ball picks an offensive position and the other player picks a defensive one, so you're always playing against each other.
+Click **PLAY FRIENDS** on the menu. One player clicks **CREATE GAME** and shares the 4-letter code; the other types it into **JOIN**. Both need internet (the connection is peer-to-peer, set up through PeerJS's free service). The host plays the Harbor Hawks and the guest the Prairie Blaze. Every play, whoever has the ball picks an offensive position and the other player picks a defensive one, so you're always playing against each other.
 
 ## Controls
 

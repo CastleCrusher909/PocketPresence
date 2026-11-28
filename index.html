@@ -125,69 +125,85 @@
   <!-- start menu -->
   <div id="menu">
     <div class="menu-inner">
-      <div class="menu-kicker">FIRST-PERSON FOOTBALL</div>
-      <h1>POCKET PRESENCE</h1>
-      <div class="matchup" aria-label="Harbor Hawks versus Prairie Blaze">
-        <span class="home">HARBOR HAWKS</span><em>VS</em><span class="away">PRAIRIE BLAZE</span>
-      </div>
-      <div class="opts">
-        <label>Quarter length
-          <select id="optQuarter"><option value="1">1 min</option><option value="2" selected>2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="8">8 min</option></select>
-        </label>
-        <label>Difficulty
-          <select id="optDiff"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allpro">All-Pro</option></select>
-        </label>
-        <label>Offense position
-          <select id="optPosOff" class="pos-select" data-side="off"></select>
-        </label>
-        <label>Defense position
-          <select id="optPosDef" class="pos-select" data-side="def"></select>
-        </label>
-        <label>Opponent drives
-          <select id="optDrives"><option value="play" selected>Play defense</option><option value="sim">Simulate</option></select>
-        </label>
-        <label>Mouse sensitivity
-          <span class="opt-slider"><input id="optSens" class="slider" type="range" min="0.3" max="2.5" step="0.1" value="1"><output id="optSensVal">1.0×</output></span>
-        </label>
-      </div>
-      <div class="menu-buttons">
-        <button id="btnStart" class="btn primary">KICK OFF</button>
-        <button id="btnFriend" class="btn">PLAY A FRIEND</button>
-      </div>
-      <div id="mpPanel" class="mp-panel hidden">
-        <div class="mp-col">
-          <div class="eyebrow">Host</div>
-          <button id="btnHost" class="btn">CREATE GAME</button>
-          <div id="mpCode" class="mp-code" aria-live="polite"></div>
-          <div id="mpHostStatus" class="mp-status">Anyone with the code can join, as many as you like. Uses the quarter length and difficulty above.</div>
+      <div class="menu-left">
+        <div class="menu-kicker">FIRST-PERSON FOOTBALL</div>
+        <h1><span>POCKET</span> <span>PRESENCE</span></h1>
+        <div class="matchup" aria-label="Harbor Hawks versus Prairie Blaze">
+          <span class="home">HARBOR HAWKS</span><em>VS</em><span class="away">PRAIRIE BLAZE</span>
         </div>
-        <div class="mp-col">
-          <div class="eyebrow">Join</div>
-          <div class="mp-join">
-            <input id="mpCodeIn" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
-            <button id="btnJoin" class="btn primary">JOIN</button>
+        <div class="menu-modes" id="menuModes">
+          <button id="btnSolo" class="btn" type="button" aria-pressed="false">PLAY SOLO</button>
+          <button id="btnFriend" class="btn" type="button" aria-pressed="false">PLAY FRIENDS</button>
+          <a class="btn btn-sm" href="/how-to-play">HOW TO PLAY</a>
+        </div>
+      </div>
+      <!-- right side: appears once you pick Play solo or Play friends -->
+      <div class="menu-card hidden" id="menuCard">
+        <div class="mc-head" id="mcHead">YOUR LINEUP</div>
+        <div id="soloPanel">
+          <div class="mc-row">
+            <div class="mc-label"><i class="sw home"></i>Offense</div>
+            <div class="chips" id="chipsOff" role="radiogroup" aria-label="Offense position"></div>
+            <select id="optPosOff" class="pos-select sr-only" data-side="off" tabindex="-1" aria-hidden="true"></select>
           </div>
-          <div id="mpJoinStatus" class="mp-status">You'll pick a team and positions in the lobby.</div>
+          <div class="mc-row">
+            <div class="mc-label"><i class="sw away"></i>Defense</div>
+            <div class="def-choice" role="radiogroup" aria-label="Their drives">
+              <button type="button" role="radio" aria-checked="false" data-drives="play"><b>PLAY DEFENSE</b><span>You line up on their drives too</span></button>
+              <button type="button" role="radio" aria-checked="false" data-drives="sim"><b>OFFENSE ONLY</b><span>Their drives get simulated</span></button>
+            </div>
+            <div class="chips hidden" id="chipsDef" role="radiogroup" aria-label="Defense position"></div>
+            <select id="optPosDef" class="pos-select sr-only" data-side="def" tabindex="-1" aria-hidden="true"></select>
+            <select id="optDrives" class="sr-only" tabindex="-1" aria-hidden="true"><option value="play" selected>Play defense</option><option value="sim">Simulate</option></select>
+          </div>
+        </div>
+        <div id="mpPanel" class="mp-panel hidden">
+          <div class="mp-col">
+            <div class="eyebrow">Host</div>
+            <button id="btnHost" class="btn">CREATE GAME</button>
+            <div id="mpCode" class="mp-code" aria-live="polite"></div>
+            <div id="mpHostStatus" class="mp-status">Anyone with the code can join, as many as you like. Uses the quarter length and difficulty below.</div>
+          </div>
+          <div class="mp-col">
+            <div class="eyebrow">Join</div>
+            <div class="mp-join">
+              <input id="mpCodeIn" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
+              <button id="btnJoin" class="btn primary">JOIN</button>
+            </div>
+            <div id="mpJoinStatus" class="mp-status">You'll pick a team and positions in the lobby.</div>
+          </div>
+        </div>
+        <div id="mpLobby" class="mp-lobby hidden" aria-live="polite">
+          <div class="lb-head">
+            <div><div class="eyebrow">Room code</div><div id="lbCode" class="mp-code"></div></div>
+            <div id="lbStatus" class="mp-status"></div>
+          </div>
+          <div class="lb-teams">
+            <div class="lb-team home"><div class="lb-team-name">HARBOR HAWKS</div><ul id="lbHome"></ul></div>
+            <div class="lb-team away"><div class="lb-team-name">PRAIRIE BLAZE</div><ul id="lbAway"></ul></div>
+          </div>
+          <div class="lb-you">
+            <label>Your name <input id="lbName" maxlength="14" autocomplete="off" spellcheck="false"></label>
+            <div class="lb-field"><span>Team</span><div class="segmented" id="lbTeam" role="radiogroup" aria-label="Team"><button role="radio" data-t="home">Hawks</button><button role="radio" data-t="away">Blaze</button></div></div>
+            <label>Offense <select id="lbOff"></select></label>
+            <label>Defense <select id="lbDef"></select></label>
+          </div>
+          <div class="lb-note">The QB calls the plays on offense and the Mike linebacker calls them on defense. The computer plays every open position.</div>
+          <div class="lb-actions"><button id="lbStart" class="btn primary">KICK OFF</button><button id="lbLeave" class="btn">LEAVE</button></div>
+        </div>
+        <div class="mc-row mc-game" id="gameRow">
+          <div><div class="mc-label">Quarter</div><div class="seg" id="segQuarter" role="radiogroup" aria-label="Quarter length"></div></div>
+          <div><div class="mc-label">Difficulty</div><div class="seg" id="segDiff" role="radiogroup" aria-label="Difficulty"></div></div>
+          <select id="optQuarter" class="sr-only" tabindex="-1" aria-hidden="true"><option value="1">1 min</option><option value="2" selected>2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="8">8 min</option></select>
+          <select id="optDiff" class="sr-only" tabindex="-1" aria-hidden="true"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allpro">All-Pro</option></select>
+        </div>
+        <div class="mc-foot" id="soloFoot">
+          <button id="btnStart" class="btn primary locked" type="button">KICK OFF</button>
+          <div class="mc-hint" id="startHint" aria-live="polite">Choose how you play defense to kick off</div>
         </div>
       </div>
-      <div id="mpLobby" class="mp-lobby hidden" aria-live="polite">
-        <div class="lb-head">
-          <div><div class="eyebrow">Room code</div><div id="lbCode" class="mp-code"></div></div>
-          <div id="lbStatus" class="mp-status"></div>
-        </div>
-        <div class="lb-teams">
-          <div class="lb-team home"><div class="lb-team-name">HARBOR HAWKS</div><ul id="lbHome"></ul></div>
-          <div class="lb-team away"><div class="lb-team-name">PRAIRIE BLAZE</div><ul id="lbAway"></ul></div>
-        </div>
-        <div class="lb-you">
-          <label>Your name <input id="lbName" maxlength="14" autocomplete="off" spellcheck="false"></label>
-          <div class="lb-field"><span>Team</span><div class="segmented" id="lbTeam" role="radiogroup" aria-label="Team"><button role="radio" data-t="home">Hawks</button><button role="radio" data-t="away">Blaze</button></div></div>
-          <label>Offense <select id="lbOff"></select></label>
-          <label>Defense <select id="lbDef"></select></label>
-        </div>
-        <div class="lb-note">The QB calls the plays on offense and the Mike linebacker calls them on defense. The computer plays every open position.</div>
-        <div class="lb-actions"><button id="lbStart" class="btn primary">KICK OFF</button><button id="lbLeave" class="btn">LEAVE</button></div>
-      </div>
+      <!-- look sensitivity lives in the pause menu; this keeps the value for the start of the game -->
+      <input id="optSens" class="sr-only" type="range" min="0.3" max="2.5" step="0.1" value="1" tabindex="-1" aria-hidden="true"><output id="optSensVal" class="sr-only"></output>
       <ul class="menu-keys" id="menuHelp" aria-label="Controls">
         <li><kbd>W A S D</kbd><span>Move</span></li>
         <li><kbd>SHIFT</kbd><span>Sprint</span></li>
@@ -195,7 +211,6 @@
         <li><kbd class="mouse" aria-label="Left click"><svg viewBox="0 0 12 16" width="10" height="14" aria-hidden="true"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.5"/><path d="M1.6 6.2V6A4.4 4.4 0 0 1 6 1.6v5.6z" fill="currentColor"/></svg> HOLD</kbd><span>Throw (QB): release to throw</span></li>
         <li><kbd>H</kbd><span>All controls</span></li>
       </ul>
-      <a class="menu-guide" href="/how-to-play">How to play: positions, play calling and controls →</a>
     </div>
     <a class="menu-legal" href="/privacy">Privacy</a>
   </div>

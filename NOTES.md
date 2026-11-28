@@ -69,6 +69,16 @@ Replaces "one host vs one guest" (the QB vs QB section above still describes the
 - Performance on touch: no MSAA, pixel ratio capped at 1.25, 1024 shadow map (`stadium.js`).
 - Tested with synthetic TouchEvents in an 844×390 emulated viewport (snap, drop back, look, hold-and-release throw, receiver JUMP, pause/help, rotate notice). **Not yet tested on a real phone**: James is testing on his. Things to tune from that: look gain, aim gain, button sizes, frame rate.
 
+## Start menu (2026-11-28)
+
+- **Layout:** the moving stadium stays behind everything (James wants that kept). The title, matchup bar and three buttons (PLAY SOLO, PLAY FRIENDS, HOW TO PLAY) are on the left. Nothing is on the right until you pick a mode.
+- **PLAY SOLO** opens the "Your lineup" card: offense position chips, the defense choice, quarter and difficulty buttons, and KICK OFF. **PLAY FRIENDS** opens host / join in the same card. The lobby also lives in that card once you're in a room (`body.inroom`).
+- **Defense is a deliberate choice.** PLAY DEFENSE (then pick a defensive position) or OFFENSE ONLY (drives simulated). Neither is selected when the page loads. KICK OFF stays greyed out with a hint, and clicking it shakes the choice instead of starting. The choice is remembered when you quit back to the menu, but not across page loads. The gate is on the KICK OFF button, not in `startGame()`, so restart and the `__qb.start` hook still work.
+- The chips and segmented buttons drive the original hidden selects (`optPosOff`, `optPosDef`, `optDrives`, `optQuarter`, `optDiff`), so `startGame` and the pause menu didn't change. Call `syncMenu()` after changing a select in code.
+- Mouse sensitivity left the menu (the pause menu has it). `optSens` is now a hidden input that keeps the value.
+- Phones: stays two columns down to 700 px wide, then stacks. On short screens the menu scrolls slightly once the defense positions show.
+- Options James saw: three flat mockups (A two sides, B step by step with a mini-field position picker, C broadcast lineup). He picked C. Then four versions over the live stadium (lineup card, sidebar, lower third, team cards). He picked the lineup card and added the Solo / Friends split. "Play a friend" became "Play friends".
+
 ## UI design system (merged to main 2026-11-26)
 
 Tokens live at the top of `css/style.css`. Rules:
@@ -162,3 +172,4 @@ Tokens live at the top of `css/style.css`. Rules:
 - 2026-11-27: Room games: any number of players per room, each picking a team plus offense and defense positions in a lobby (first come, computer fills the rest, switch to any open spot). QB calls offense, Mike calls defense. Late join between plays, heartbeat drops vanished players. How to Play updated.
 - 2026-11-28: Removed the constant stadium crowd hiss (sounded like a fan). Event roars and other sounds kept.
 - 2026-11-28: Removed all crowd noise. Added music (4 synthesized tracks in rotation, quieter during plays), 4 big-play stingers in place of the roar, and separate Music / Sound effects toggles (corner buttons, M / N, pause menu, remembered).
+- 2026-11-28: Main menu redesign: title and PLAY SOLO / PLAY FRIENDS / HOW TO PLAY on the left; picking a mode opens the lineup card or the host / join card on the right. Defense must be chosen (Play defense or Offense only) before Kick off. Position chips and tap buttons replace the dropdowns; sensitivity is only in the pause menu. How to Play and README updated.

@@ -124,6 +124,54 @@ for (const sel of document.querySelectorAll('select.pos-select')) {
     for (const other of document.querySelectorAll(`select.pos-select[data-side="${sel.dataset.side}"]`)) other.value = sel.value;
   });
 }
+// ---- start menu: Play solo shows your lineup, Play friends shows host / join. Position chips, the
+// defense choice and the quarter / difficulty buttons drive hidden selects, so startGame reads them as before.
+// Their drives start unchosen: Kick off stays locked until you pick Play defense or Offense only.
+let menuMode = null;            // null | 'solo' | 'friends'
+let drivesChosen = false;
+const menuCard = document.getElementById('menuCard');
+function setMenuMode(m) {
+  menuMode = m;
+  menuCard.classList.remove('hidden');
+  document.getElementById('menuModes').classList.add('picked');
+  document.getElementById('soloPanel').classList.toggle('hidden', m !== 'solo');
+  document.getElementById('soloFoot').classList.toggle('hidden', m !== 'solo');
+  document.getElementById('mpPanel').classList.toggle('hidden', m !== 'friends');
+  document.getElementById('mcHead').textContent = m === 'solo' ? 'YOUR LINEUP' : 'PLAY WITH FRIENDS';
+  for (const [id, mode] of [['btnSolo', 'solo'], ['btnFriend', 'friends']]) {
+    const b = document.getElementById(id);
+    b.classList.toggle('primary', m === mode);
+    b.setAttribute('aria-pressed', String(m === mode));
+  }
+  menuCard.style.animation = 'none'; void menuCard.offsetWidth; menuCard.style.animation = '';
+}
+function renderChips(boxId, list, selId) {
+  const box = document.getElementById(boxId), sel = document.getElementById(selId);
+  box.innerHTML = list.map(([k, short]) => `<button type="button" class="chip" role="radio" data-k="${k}" title="${POS_NAMES[k]}" aria-checked="${sel.value === k}">${short}</button>`).join('');
+}
+function renderSeg(boxId, selId, fmt) {
+  const sel = document.getElementById(selId);
+  document.getElementById(boxId).innerHTML = [...sel.options].map((o) => `<button type="button" role="radio" data-v="${o.value}" aria-checked="${sel.value === o.value}">${fmt(o)}</button>`).join('');
+}
+function syncMenu() {
+  renderChips('chipsOff', OFF_POSITIONS, 'optPosOff');
+  renderChips('chipsDef', DEF_POSITIONS, 'optPosDef');
+  renderSeg('segQuarter', 'optQuarter', (o) => `${o.value} MIN`);
+  renderSeg('segDiff', 'optDiff', (o) => o.textContent.toUpperCase());
+  const drives = document.getElementById('optDrives').value;
+  document.querySelectorAll('.def-choice button').forEach((b) => b.setAttribute('aria-checked', String(drivesChosen && b.dataset.drives === drives)));
+  document.getElementById('chipsDef').classList.toggle('hidden', !(drivesChosen && drives === 'play'));
+  document.getElementById('btnStart').classList.toggle('locked', !drivesChosen);
+  document.getElementById('startHint').textContent = drivesChosen ? '' : 'Choose how you play defense to kick off';
+}
+const pickSelect = (selId, v) => { const sel = document.getElementById(selId); sel.value = v; sel.dispatchEvent(new Event('change')); syncMenu(); };
+document.getElementById('chipsOff').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) pickSelect('optPosOff', b.dataset.k); });
+document.getElementById('chipsDef').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) pickSelect('optPosDef', b.dataset.k); });
+document.getElementById('segQuarter').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickSelect('optQuarter', b.dataset.v); });
+document.getElementById('segDiff').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickSelect('optDiff', b.dataset.v); });
+document.querySelectorAll('.def-choice button').forEach((b) => b.addEventListener('click', () => { drivesChosen = true; pickSelect('optDrives', b.dataset.drives); }));
+document.getElementById('btnSolo').addEventListener('click', () => setMenuMode('solo'));
+syncMenu();
 function readMenuPositions() {
   posPick.off = document.getElementById('optPosOff').value;
   posPick.def = document.getElementById('optPosDef').value;
@@ -167,7 +215,15 @@ const canThrowLocal = () => (mp.role === 'guest' ? sim.netCanThrow : sim.canThro
 // ------------------------------------------------------------------ menu
 const menu = document.getElementById('menu');
 // the menu's controls guide is static markup in index.html
-document.getElementById('btnStart').addEventListener('click', startGame);
+document.getElementById('btnStart').addEventListener('click', () => {
+  if (!drivesChosen) {   // nudge toward the defense choice instead of starting
+    const dc = document.querySelector('.def-choice');
+    dc.classList.remove('nudge'); void dc.offsetWidth; dc.classList.add('nudge');
+    clearTimeout(dc.nudgeT); dc.nudgeT = setTimeout(() => dc.classList.remove('nudge'), 600);
+    return;
+  }
+  startGame();
+});
 document.getElementById('btnHelpClose').addEventListener('click', () => toggleHelp(false));
 document.getElementById('btnResume').addEventListener('click', () => resume());
 document.getElementById('btnControls').addEventListener('click', () => toggleHelp(true));
@@ -221,7 +277,7 @@ pRoutes.addEventListener('change', () => { showRoutes = pRoutes.checked; });
 const pReplays = document.getElementById('pReplays');
 pReplays.addEventListener('change', () => { settings.replays = pReplays.checked; });
 const pDrives = document.getElementById('pDrives');
-pDrives.addEventListener('change', () => { settings.oppDrives = pDrives.checked ? 'play' : 'sim'; document.getElementById('optDrives').value = settings.oppDrives; });
+pDrives.addEventListener('change', () => { settings.oppDrives = pDrives.checked ? 'play' : 'sim'; document.getElementById('optDrives').value = settings.oppDrives; drivesChosen = true; syncMenu(); });
 // segmented difficulty control drives the (hidden) select
 document.querySelectorAll('#pDiffSeg button').forEach((btn) => btn.addEventListener('click', () => {
   pDiff.value = btn.dataset.v;
@@ -312,6 +368,7 @@ function quitToMenu() {
   hideModal(); hud.hidePlaycall(); hud.hideBanner(); hud.prompt(null);
   hud.show(false);
   menu.classList.remove('hidden');
+  syncMenu();
   document.title = MENU_TITLE;
   document.body.classList.remove('ingame');
   state = 'menu';
@@ -1612,7 +1669,7 @@ lobby.start.addEventListener('click', () => {
   if (mp.role === 'guest' && mp.started) { if (touch) goFullscreen(); send({ t: 'ready' }); lobby.status.textContent = 'Joining…'; }
 });
 
-document.getElementById('btnFriend').addEventListener('click', (e) => { const open = document.getElementById('mpPanel').classList.toggle('hidden') === false; e.currentTarget.setAttribute('aria-expanded', String(open)); });
+document.getElementById('btnFriend').addEventListener('click', () => setMenuMode('friends'));
 document.getElementById('btnHost').addEventListener('click', async () => {
   audio.init();
   if (mpRoom || isMP()) return;
