@@ -97,6 +97,15 @@ export class HUD {
     for (const [k, el] of this.tagEls) if (!seen.has(k)) el.style.display = 'none';
   }
 
+  // the keys you can press during a play: [{ k: 'E', label: 'Call for it', st: '' | 'off' | 'on' | 'hot' }]
+  actionKeys(list) {
+    const el = this.el.actkeys || (this.el.actkeys = document.getElementById('actkeys'));
+    if (!el) return;
+    const html = list && list.length ? list.map((a) => `<div class="ak ${a.st || ''}"><kbd>${a.k}</kbd>${a.label}</div>`).join('') : '';
+    el.classList.toggle('hidden', !html);
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+
   // "I'M OPEN" bubbles over receivers who just called for the ball (calls: key -> time heard)
   callouts(sim, camera, calls, now, w, h) {
     const seen = new Set();

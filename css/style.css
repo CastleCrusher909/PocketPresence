@@ -170,6 +170,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .pc-name { font: 800 16px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .pc-name span { color: var(--text-3); font-weight: 700; margin-left: 4px; }
 .pc-line { font: 600 13px/1 var(--body); color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* ---------- action keys (live play) ---------- */
+#actkeys { position: fixed; left: 20px; bottom: 78px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; pointer-events: none; }
+.ak { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 5px; background: rgba(10,17,30,.78); border-radius: var(--r); border-bottom: 2px solid transparent; font: 800 14px/1 var(--display); letter-spacing: .07em; text-transform: uppercase; color: var(--text); transition: opacity var(--t), background var(--t); }
+.ak kbd { height: 22px; }
+.ak.off { opacity: .38; }
+.ak.on { background: var(--gold); color: var(--gold-ink); border-bottom-color: rgba(0,0,0,.25); }
+.ak.on kbd { background: var(--gold-ink); color: var(--gold); }
+.ak.hot { border-bottom-color: var(--gold); animation: akPulse 1.1s ease-in-out infinite; }
+@keyframes akPulse { 50% { background: rgba(40,34,10,.85); } }
 #playmap { position: fixed; right: 20px; bottom: 60px; width: 290px; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; pointer-events: none; animation: cardIn 200ms var(--ease) both; }
 #playmap .pm-head { display: flex; justify-content: space-between; padding: 7px 10px; font: 800 15px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
 #playmap .pm-you { color: var(--gold); font-size: 13px; }

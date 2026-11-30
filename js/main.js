@@ -1101,6 +1101,21 @@ function update(dt) {
 }
 
 // one-line control hint for the position you're playing
+// the keys that matter mid-play, lit when they do something right now (keyboard players; phones have buttons)
+const OL_KEYS = ['LT', 'LG', 'C', 'RG', 'RT'];
+function actionKeyList(qbHasIt) {
+  const k = localKey(), me = sim.by[k];
+  if (!me) return null;
+  const list = [];
+  if (localSide() === 'off' && ['RB', 'X', 'Z', 'H'].includes(k)) {
+    const since = time - (callouts[k] ?? -9);
+    const canCall = qbHasIt && sim.ball.state !== 'air' && !sim.qbRunner && since >= 1.5 && !me.down;
+    list.push({ k: 'E', label: 'Call for it', st: since < 1.4 ? 'on' : !canCall ? 'off' : sim.separation(me) > 2.5 ? 'hot' : '' });
+  }
+  list.push({ k: 'SHIFT', label: 'Sprint', st: input.down('ShiftLeft') || input.down('ShiftRight') ? 'on' : me.engaged || me.down ? 'off' : '' });
+  if (!OL_KEYS.includes(k)) list.push({ k: 'C', label: 'Dive', st: me.engaged || me.down || me.y > 0.01 ? 'off' : '' });
+  return list;
+}
 function roleHint(key) {
   if (key === 'QB') return '';
   if (key === 'RB') return TK('Runs: get to the QB for the handoff · Passes: <kbd>E</kbd> call for it · click to go up for the ball', 'Runs: get to the QB for the handoff · Passes: tap CALL for the ball · JUMP to go up for it');
@@ -1309,6 +1324,7 @@ function renderFrame(dt) {
     const tagsOn = isQB && !spectating && showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (qbHasIt || sim.ball.state === 'snap') && !sim.qbRunner));
     hud.tags(sim, camera, tagsOn, w, h, charging);
     hud.callouts(sim, camera, isQB && !spectating && state === 'live' ? callouts : null, time, w, h);
+    hud.actionKeys(!touch && !spectating && !replaying && state === 'live' && !mp.menuOpen ? actionKeyList(qbHasIt) : null);
     hud.meter(charging && isQB, charge, !isQB || canThrowLocal() || state !== 'live', aimYds);
     hud.crosshair(!spectating && (state === 'live' || state === 'presnap'));
     const hint = roleHint(localKey());
