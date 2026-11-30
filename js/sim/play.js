@@ -532,8 +532,10 @@ export class PlaySim {
       return;
     }
     const isQB = p === this.qb;
-    const top = preMove ? p.maxSpeed * 0.5 : ctrl.sprint ? p.maxSpeed : isQB ? 5.0 : p.maxSpeed * 0.72;
+    const top = preMove ? p.maxSpeed * 0.5 : ctrl.sprint ? p.maxSpeed : isQB ? 5.0 : p.maxSpeed * (p.team === 'def' ? 0.85 : 0.72);
     let tvx = ctrl.mx * top, tvz = ctrl.mz * top;
+    // backpedaling (toward his own end zone) is slow: a QB can't outrun a linebacker going backwards
+    if (isQB && tvz > 0) tvz *= 0.72;
     if (this.t < p.stunUntil) { tvx *= 0.3; tvz *= 0.3; }
     const ax = tvx - p.vx, az = tvz - p.vz, a = Math.hypot(ax, az);
     const maxA = (a > 0 && Math.hypot(tvx, tvz) < 0.1 ? 22 : 13) * dt;
@@ -563,7 +565,7 @@ export class PlaySim {
       const type = c && c !== this.qb ? 'run' : this.play.run ? 'drive' : 'pass';
       for (const d of this.defense) {
         if (d.engaged || d.down) continue;
-        if (dist(d.x, d.z, p.x, p.z) < 1.05 && !(d.noEngage[p.key] > this.t)) { this.engage(p, d, type); break; }
+        if (dist(d.x, d.z, p.x, p.z) < (this.isHuman(d) ? 0.8 : 1.05) && !(d.noEngage[p.key] > this.t)) { this.engage(p, d, type); break; }
       }
     }
     // a human defender who crosses the line is a rusher, so blockers pick him up
@@ -899,7 +901,7 @@ export class PlaySim {
   engage(b, r, type) {
     const pair = {
       b, r, type, helpers: [], t: 0, meter: 0,
-      threshold: type === 'pass' ? rand(2.3, 4.6) : type === 'drive' ? rand(1.8, 3.8) : rand(0.6, 1.9),
+      threshold: type === 'pass' ? rand(1.7, 3.4) : type === 'drive' ? rand(1.8, 3.8) : rand(0.6, 1.9),
       noise: 0, side: r.rushSide || (Math.random() < 0.5 ? -1 : 1), seed: Math.random() * 6,
     };
     b.engaged = pair; r.engaged = pair;
@@ -912,7 +914,7 @@ export class PlaySim {
     b.engaged = null; r.engaged = null;
     for (const h of pair.helpers) h.engaged = null;
     this.blocks = this.blocks.filter((x) => x !== pair);
-    r.noEngage[b.key] = this.t + 1.3;
+    r.noEngage[b.key] = this.t + (this.isHuman(r) ? 2.4 : 1.3);
     if (shed) {
       b.stunUntil = this.t + 0.65;
       r.speed = 2;
@@ -953,14 +955,14 @@ export class PlaySim {
       // humans steer their block: W drives harder, S lets go
       if (this.isHuman(b) && b.humanBack && pair.t > 0.2) { this.release(pair, false); continue; }
       const bp = b.block * (1 + helpers * 0.7) * (pair.type === 'drive' ? 1.3 : 1) * (this.isHuman(b) ? (b.humanPush ? 1.35 : 0.95) : 1);
-      const rp = r.rush * (this.isHuman(r) ? (r.humanPush ? 1.2 : 0.9) : this.diff.rush) * (pair.type === 'pass' ? 1 : 0.8);
+      const rp = r.rush * (this.isHuman(r) ? (r.humanPush ? 1.35 : 1.05) : this.diff.rush) * (pair.type === 'pass' ? 1 : 0.8);
       const push = rp * (1 + pair.noise) - bp;
       const v = clamp(push * 1.8, -0.7, 1.7);
       // shed meter
       const ratio = clamp(rp / bp, 0.25, 2.5);
       // a human linebacker or DB stuck on a blocker gets off it much sooner (blocks feel endless in first person)
       const humanBack7 = this.isHuman(r) && r.role !== 'DE' && r.role !== 'DT';
-      pair.meter += dt * ratio * rand(0.55, 1.45) * (1 + pair.t * 0.15) * (humanBack7 ? 2.6 : 1);
+      pair.meter += dt * ratio * rand(0.55, 1.45) * (1 + pair.t * 0.3) * (humanBack7 ? 3.4 : this.isHuman(r) ? 1.5 : 1);
       const thr = pair.threshold * (pair.type === 'pass' && r.role === 'DE' ? 0.92 : 1);
       if (pair.meter > thr || (this.thrown && pair.type === 'pass' && pair.t > 0.5 && Math.random() < dt * 1.5) || (c && c !== qb && pair.type === 'pass')) {
         // defender beats the block (swim / rip) or disengages to pursue
