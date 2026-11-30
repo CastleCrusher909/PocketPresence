@@ -308,3 +308,19 @@ test('guest ignores host-sent positions, states and banners that are not real va
   h.c.guestMsg({ t: 'out', out: { headline: 'SACK', sub: {} }, delay: 1e9 });
   assert.equal(banners[0][0].sub, ''); assert.equal(banners[0][1], 10);
 });
+
+test('call for the ball reaches the sim only from an in-game player during a live play', () => {
+  const h = harness(); h.player('p2', 'home', 'X'); h.player('p3', 'away', 'X');
+  h.c.sim.humanCall = k => h.effects.push(['call', k]);
+  h.c.mp.playKeys = { p2: 'X', p3: 'MLB' };
+  h.c.hostMsg({ t: 'call' }, 'p2');                 // play-calling: ignored
+  h.c.state = 'live';
+  h.c.hostMsg({ t: 'call' }, 'p2');
+  h.c.hostMsg({ t: 'call' }, 'p3');                 // the sim rejects defenders (not a receiver)
+  assert.deepEqual(h.effects, [['call', 'X'], ['call', 'MLB']]);
+});
+
+test('a lost welcome is resent by the heartbeat until the guest says hello', () => {
+  const src = source.slice(source.indexOf('function heartbeat()'), source.indexOf('\n}', source.indexOf('function heartbeat()')));
+  assert.match(src, /admissionTimers\.keys\(\)\) sendTo\(id, \{ t: 'welcome', id \}\)/);
+});

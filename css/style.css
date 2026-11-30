@@ -78,6 +78,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .tag.mid { border-left-color: var(--gold); } .tag.mid .dot { background: var(--gold); }
 .tag.covered { border-left-color: var(--bad); } .tag.covered .dot { background: var(--bad); color: #fff; }
 .tag.dim { opacity: .25; }
+/* a receiver calling for the ball */
+.callout {
+  position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 6px;
+  padding: 3px 9px; background: var(--gold); color: var(--gold-ink); border-radius: var(--r);
+  font: 800 16px/20px var(--display); letter-spacing: .05em; white-space: nowrap;
+  box-shadow: 0 0 0 3px rgba(10,17,30,.55), 0 0 18px rgba(255,200,60,.55);
+  animation: calloutPop .9s ease-out;
+}
+.callout span { font-weight: 700; font-size: 13px; opacity: .8; }
+@keyframes calloutPop { 0% { transform: translate(-50%, -100%) scale(.4); } 18% { transform: translate(-50%, -100%) scale(1.18); } 32%, 100% { transform: translate(-50%, -100%) scale(1); } }
 
 /* ---------- big-play banner (TD, INT, turnovers) ---------- */
 #banner {

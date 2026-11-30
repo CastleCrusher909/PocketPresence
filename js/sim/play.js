@@ -119,7 +119,7 @@ export class PlaySim {
         settled: false, attempted: false, attack: false, breakAt: Infinity, assign: null, tackleCd: 0, diveUntil: 0, diveCd: 0, y: 0, vy: 0, diveEnd: 0, diveLanded: true, downUntil: 0,
         noEngage: {}, rushSide: 0, blockTarget: null, settleX: 0, reactAt: 0, jam: 0,
         rushing: false, decided: false, celebrate: false, faceLock: false, reach: false, isBlocker: false, cut: false, holeX: null, holeT: -1,
-        goUpUntil: 0, jumpReadyAt: 0, swimCd: 0, humanPush: false, humanBack: false,
+        goUpUntil: 0, jumpReadyAt: 0, swimCd: 0, callCd: 0, callUntil: 0, humanPush: false, humanBack: false,
       });
       p.anim.pose = spot.stance || 'idle';
       p.anim.t = 0;
@@ -607,6 +607,23 @@ export class PlaySim {
     this.humanMove(key, 'jump');
   }
 
+  // A human receiver calls for the ball (E / right-click / CALL). Only while the QB still has it
+  // and hasn't taken off. An AI QB looks their way and gives them extra credit for a step on
+  // their man; a human QB sees a callout over them.
+  humanCall(key) {
+    const p = this.by[key];
+    if (!p || this.phase !== 'live' || p.down || !this.receivers().includes(p)) return;
+    if (this.carrier !== this.qb || this.ball.state === 'air' || this.qbRunner || this.t < (p.callCd || 0)) return;
+    p.callCd = this.t + 1.5;
+    p.callUntil = this.t + 1.4;
+    const R = this.qbRead;
+    if (R && !this.isHuman(this.qb)) {          // the AI QB snaps his eyes to the call
+      const i = this.receivers().indexOf(p);
+      if (i >= 0) { R.idx = i; R.nextLook = this.t + 1.0; }
+    }
+    this.emit({ type: 'call', who: key });
+  }
+
   // Jump (Space, or click for the ball) and dive (C) for any human player.
   humanMove(key, kind) {
     const p = this.by[key];
@@ -689,7 +706,9 @@ export class PlaySim {
       // the QB is looking for YOU: a human receiver who has gotten downfield (or a back in the flat)
       // and has a step on his man gets the ball much more readily
       const humanBonus = this.isHuman(r) && sep > 1.0 && (downfield > 2 || r.key === 'RB') ? 1.9 : 0;
-      const sc = sep + humanBonus - (far > 45 ? 1 : 0) - (r.z > qb.z ? 2 : 0) - (downfield < 1 && r.key !== 'RB' ? 1.5 : 0);
+      // calling for it helps, but only with some room: it can't force a throw into coverage
+      const callBonus = this.t < (r.callUntil || 0) && sep > 1.4 ? 1.0 : 0;
+      const sc = sep + humanBonus + callBonus - (far > 45 ? 1 : 0) - (r.z > qb.z ? 2 : 0) - (downfield < 1 && r.key !== 'RB' ? 1.5 : 0);
       if (sc > bs) { bs = sc; best = r; }
     }
     if (best && bs >= need) { this.aiThrow(best); return; }

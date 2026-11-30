@@ -26,13 +26,16 @@ class Link {
     this.conn = conn;
     this.handlers = [];
     this.closeHandlers = [];
-    conn.on('data', (d) => this.handlers.forEach((h) => h(d)));
+    // Messages that arrive before anyone listens are queued, not dropped: the host's welcome can
+    // land in the gap between the connection opening and the game attaching its handler.
+    this.queue = [];
+    conn.on('data', (d) => { if (this.handlers.length) this.handlers.forEach((h) => h(d)); else if (this.queue.length < 50) this.queue.push(d); });
     const closed = () => { if (this.closed) return; this.closed = true; this.closeHandlers.forEach((h) => h()); };
     conn.on('close', closed);
     conn.on('error', closed);
   }
   send(msg) { if (!this.closed && this.conn.open) this.conn.send(msg); }
-  onMessage(fn) { this.handlers.push(fn); }
+  onMessage(fn) { this.handlers.push(fn); this.queue.splice(0).forEach((d) => fn(d)); }
   onClose(fn) { this.closeHandlers.push(fn); }
   // the host shares one peer between all its guests, so only a guest's own link destroys its peer
   close() { this.closed = true; try { this.conn.close(); } catch (e) { /* ignore */ } if (this.ownsPeer) { try { this.peer.destroy(); } catch (e) { /* ignore */ } } }
@@ -96,7 +99,8 @@ export async function joinRoom(code) {
     const t = setTimeout(() => reject(new Error('No game found with that code.')), 12000);
     peer.on('error', (e) => { clearTimeout(t); reject(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : friendly(e))); });
     peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
-    conn.on('open', () => { clearTimeout(t); const l = new Link(peer, conn); l.ownsPeer = true; resolve(l); });
+    const l = new Link(peer, conn); l.ownsPeer = true;   // listening from the start, before 'open'
+    conn.on('open', () => { clearTimeout(t); resolve(l); });
   });
 }
 

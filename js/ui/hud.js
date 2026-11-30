@@ -16,6 +16,7 @@ export class HUD {
     sb.querySelector('.home .sb-abbr').textContent = TEAMS.home.abbr;
     sb.querySelector('.away .sb-abbr').textContent = TEAMS.away.abbr;
     this.tagEls = new Map();
+    this.callEls = new Map();
     this.bannerTimer = null;
     this.toastTimer = null;
     this._v = new THREE.Vector3();
@@ -94,6 +95,37 @@ export class HUD {
       }
     }
     for (const [k, el] of this.tagEls) if (!seen.has(k)) el.style.display = 'none';
+  }
+
+  // "I'M OPEN" bubbles over receivers who just called for the ball (calls: key -> time heard)
+  callouts(sim, camera, calls, now, w, h) {
+    const seen = new Set();
+    if (calls) {
+      for (const [key, at] of Object.entries(calls)) {
+        const p = sim.by[key];
+        if (!p || now - at > 1.4) continue;
+        let el = this.callEls.get(key);
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'callout';
+          el.innerHTML = `<b>I'M OPEN</b><span></span>`;
+          this.el.tags.appendChild(el);
+          this.callEls.set(key, el);
+        }
+        const v = this._v.set(p.x, 3.4, p.z).project(camera);
+        if (v.z > 1 || v.z < -1) continue;
+        seen.add(key);
+        if (el.dataset.at !== String(at)) {          // restart the pop for a fresh call
+          el.dataset.at = String(at);
+          el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+        }
+        el.style.display = '';
+        el.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
+        el.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+        el.children[1].textContent = `#${p.num}`;
+      }
+    }
+    for (const [k, el] of this.callEls) if (!seen.has(k)) el.style.display = 'none';
   }
 
   // Big moments get the full broadcast slab; routine results get a small lower-third notice.

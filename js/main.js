@@ -843,6 +843,7 @@ input.on('key', (code, e) => {
     }
     return;
   }
+  if (state === 'live' && code === 'KeyE' && !localIsQB()) { callForBall(); return; }
   if (state === 'live' && (code === 'Space' || code === 'KeyC')) {
     const kind = code === 'Space' ? 'jump' : 'dive';
     if (mp.role === 'guest') send({ t: 'move', kind }); else sim.humanMove(localKey(), kind);
@@ -864,6 +865,7 @@ input.on('down', (button) => {
   if (state !== 'live') return;
   if (!localIsQB()) {
     if (button === 0) { if (mp.role === 'guest') send({ t: 'act' }); else sim.humanAct(localKey()); }
+    if (button === 2) callForBall();
     return;
   }
   if (button === 0 && canThrowLocal()) {
@@ -957,6 +959,11 @@ function releaseThrow() {
 
 // ------------------------------------------------------------------ sim events
 let lastPop = 0;
+// a receiver calls for the ball (E, right-click or CALL); the host's sim decides if it counts
+function callForBall() {
+  if (mp.role === 'guest') send({ t: 'call' }); else sim.humanCall(localKey());
+}
+const callouts = {};                     // receiver key -> time their call was heard (for the bubble)
 function onSimEvent(e) {
   if (mp.role === 'host') send({ t: 'ev', e: { type: e.type, who: e.who } });
   if (mp.role !== 'guest' && ['catch', 'int', 'tackle', 'sack', 'fumble', 'whistle'].includes(e.type)) rec.marks.push({ type: e.type, t: sim.t });
@@ -991,6 +998,11 @@ function onSimEvent(e) {
     case 'scramble': if (me) hud.toast('Scramble! Past the line: no more passing', 1600); break;
     case 'whistle': audio.whistle(); break;
     case 'swim': if (mine) hud.toast('Swim move!'); audio.thud(0.25, 240); break;
+    case 'call':                       // a receiver wants the ball: the QB hears and sees it
+      callouts[e.who] = time;
+      if (mine) hud.toast('Calling for it!');
+      if (me || mine) audio.hut('Ball!');
+      break;
   }
 }
 
@@ -1091,8 +1103,8 @@ function update(dt) {
 // one-line control hint for the position you're playing
 function roleHint(key) {
   if (key === 'QB') return '';
-  if (key === 'RB') return TK('Runs: get to the QB for the handoff · Passes: click to go up for the ball', 'Runs: get to the QB for the handoff · Passes: tap JUMP to go up for the ball');
-  if (['X', 'Z', 'H'].includes(key)) return TK('Run your route · click to go up for the ball', 'Run your route · tap JUMP to go up for the ball');
+  if (key === 'RB') return TK('Runs: get to the QB for the handoff · Passes: <kbd>E</kbd> call for it · click to go up for the ball', 'Runs: get to the QB for the handoff · Passes: tap CALL for the ball · JUMP to go up for it');
+  if (['X', 'Z', 'H'].includes(key)) return TK('Run your route · <kbd>E</kbd> call for it · click to go up for the ball', 'Run your route · tap CALL for the ball · JUMP to go up for it');
   if (['LT', 'LG', 'C', 'RG', 'RT'].includes(key)) return TK('Run into a rusher to block · hold <kbd>W</kbd> to drive · <kbd>S</kbd> to let go', 'Run into a rusher to block · push forward to drive · pull back to let go');
   if (['DE_L', 'DT_L', 'DT_R', 'DE_R'].includes(key)) return TK('<kbd>CLICK</kbd> swim past your blocker · hold <kbd>W</kbd> to bull rush', 'Tap SWIM to get past your blocker · push forward to bull rush');
   return TK('Run into the runner to tackle · <kbd>CLICK</kbd> to dive at him, shed a blocker or swat a pass', 'Run into the runner to tackle · tap SWAT to dive at him, shed a blocker or knock a pass down');
@@ -1296,6 +1308,7 @@ function renderFrame(dt) {
     const qbHasIt = mp.role === 'guest' ? sim.netCarrierQB : sim.carrier === qb;
     const tagsOn = isQB && !spectating && showTags && (state === 'presnap' || (state === 'live' && sim.ball.state !== 'air' && (qbHasIt || sim.ball.state === 'snap') && !sim.qbRunner));
     hud.tags(sim, camera, tagsOn, w, h, charging);
+    hud.callouts(sim, camera, isQB && !spectating && state === 'live' ? callouts : null, time, w, h);
     hud.meter(charging && isQB, charge, !isQB || canThrowLocal() || state !== 'live', aimYds);
     hud.crosshair(!spectating && (state === 'live' || state === 'presnap'));
     const hint = roleHint(localKey());
@@ -1330,7 +1343,8 @@ function renderFrame(dt) {
       show: !!game && !paused && (live || presnap || replaying),
       mainLabel,
       canAct: !isQB || canThrowLocal(),
-      canPump: live && isQB && canThrowLocal(),
+      canPump: live && (isQB ? canThrowLocal() : ['RB', 'X', 'Z', 'H'].includes(k) && localSide() === 'off'),
+      pumpLabel: isQB ? 'PUMP' : 'CALL',
       canDive: live && !(['LT', 'LG', 'C', 'RG', 'RT'].includes(k)),
       snapLabel: presnap ? (def ? (isMP() ? null : 'READY') : (!isMP() || amCaller('off') ? 'SNAP' : null)) : null,
       canAudible: presnap && !def && (!isMP() || amCaller('off')),
@@ -1543,6 +1557,7 @@ function hostMsg(m, id) {
       }
       break;
     case 'pump': if (isQB && state === 'live') { delete mp.chargeAt[id]; sim.pumpFake(); } break;
+    case 'call': if (key && state === 'live') sim.humanCall(key); break;
     case 'act': if (key && state === 'live') sim.humanAct(key); break;
     case 'vis': mp.away[id] = !!m.h; if (state === 'replay') voteSkip(null); break;
     case 'move': if (key && state === 'live' && (m.kind === 'jump' || m.kind === 'dive')) sim.humanMove(key, m.kind); break;
@@ -1563,7 +1578,7 @@ function acceptGuestLink(link) {
   link.onMessage((m) => hostMsg(m, id));
   link.onClose(() => removePlayer(id));
   mp.lastSeen[id] = performance.now();
-  link.send({ t: 'welcome', id });
+  link.send({ t: 'welcome', id });         // the heartbeat resends it until the guest says hello
 }
 
 // ---- room management (host)
@@ -1847,6 +1862,9 @@ function heartbeat() {
   send({ t: 'ping' });
   if (mp.role === 'host') {
     for (const id of [...mp.links.keys()]) if (now - (mp.lastSeen[id] || now) > TIMEOUT_MS) { mp.links.get(id).close(); removePlayer(id); }
+    // a welcome lost while the guest's side was still opening left that player stuck outside the
+    // lobby (often the 3rd or 4th to join), so keep resending it until their hello arrives
+    for (const id of mp.admissionTimers.keys()) sendTo(id, { t: 'welcome', id });
   } else if (now - (mp.lastSeen.host || now) > TIMEOUT_MS) mpLost();
 }
 setInterval(heartbeat, HEARTBEAT_MS);   // also driven by bgTick: hidden tabs throttle page timers hard

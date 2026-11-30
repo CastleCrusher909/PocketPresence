@@ -116,6 +116,8 @@ export class TouchControls {
     if (ctx.mainLabel && this.el.mainLabel.textContent !== ctx.mainLabel) this.el.mainLabel.textContent = ctx.mainLabel;
     this.el.main.classList.toggle('dim', !ctx.canAct);
     show(this.el.pump, !!ctx.canPump);
+    const pumpLabel = ctx.pumpLabel || 'PUMP';     // receivers get CALL (call for the ball) here
+    if (this.el.pump.textContent !== pumpLabel) this.el.pump.textContent = pumpLabel;
     show(this.el.dive, !!ctx.canDive);
     show(this.el.snap, !!ctx.snapLabel);
     if (ctx.snapLabel && this.el.snap.textContent !== ctx.snapLabel) this.el.snap.textContent = ctx.snapLabel;
